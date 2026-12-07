@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,23 @@ object NetworkPrivacyManager {
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    }
+
+    fun privateDnsHostname(dnsIp: String): String = when (dnsIp) {
+        "8.8.8.8" -> "dns.google"
+        "1.1.1.1" -> "one.one.one.one"
+        "94.140.14.14" -> "dns.adguard-dns.com"
+        "9.9.9.9" -> "dns.quad9.net"
+        else -> ""
+    }
+
+    fun openPrivateDnsSettings(context: Context) {
+        val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Settings.ACTION_PRIVATE_DNS_SETTINGS
+        } else {
+            Settings.ACTION_WIRELESS_SETTINGS
+        }
+        runCatching { context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     fun openSystemVpnSettings(context: Context) {
