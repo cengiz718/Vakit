@@ -1,6 +1,8 @@
 # Değişiklik Günlüğü
 
 ## 2.4.0 — 2026-12-07
+- Varsayılan canlı TV kaynağı yalnızca Türkçe kanallardan oluşacak şekilde sınırlandı; yabancı dildeki kanallar otomatik listeye alınmaz.
+- Türkiye Gist listesindeki kanallar Türkçe kanal izin listesiyle filtrelenir; önceki genel/yedek M3U kaynakları varsayılanlardan çıkarıldı.
 - Türkçe TV ve radyo kanalları eklendi; ulusal TV, haber, spor, belgesel/kültür, dini yayınlar ve radyo kategorilerine ayrıldı.
 - M3U/JSON ile gelen kanal grupları da Türkçe kategorilere eşleştirildi.
 - Doğrudan HLS akışı bulunmayan kanalların resmî yayın sayfaları uygulama içi WebView'da açılır; harici tarayıcıya atılmaz.
