@@ -12,7 +12,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
-import android.net.VpnService
 import android.os.Environment
 import android.widget.Toast
 import android.os.Bundle
@@ -164,24 +163,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var adhanLeadMin by remember { mutableStateOf(prefs.getInt("adhan_lead_min", 0)) }
     var largeTextMode by remember { mutableStateOf(prefs.getBoolean("large_text", false)) }
     var kidsLockEnabled by remember { mutableStateOf(prefs.getBoolean("kids_lock", false)) }
-    var dnsEnabled by remember { mutableStateOf(prefs.getBoolean("dns_enabled", false)) }
     var selectedDnsIp by remember { mutableStateOf(prefs.getString("dns_ip", "8.8.8.8") ?: "8.8.8.8") }
-    var vpnTunnelEnabled by remember { mutableStateOf(prefs.getBoolean("vpn_tunnel_enabled", false)) }
-    var vpnStatusText by remember { mutableStateOf("") }
-    val vpnPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            NetworkPrivacyManager.startDnsVpn(context, selectedDnsIp)
-            vpnTunnelEnabled = true
-            prefs.edit().putBoolean("vpn_tunnel_enabled", true).apply()
-            vpnStatusText = "Yerel DNS VPN aktif ($selectedDnsIp)"
-        } else {
-            vpnTunnelEnabled = false
-            prefs.edit().putBoolean("vpn_tunnel_enabled", false).apply()
-            vpnStatusText = "VPN izni verilmedi."
-        }
-    }
     var favoriteIds by remember { mutableStateOf(prefs.getStringSet("favorite_ids", emptySet()) ?: emptySet()) }
     var selectedChannelCat by remember { mutableStateOf("Tümü") }
     var channelSearchQuery by remember { mutableStateOf("") }
@@ -671,7 +653,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 textPrimary = textPrimary,
                 channelCount = allChannels.size,
                 vpnActive = NetworkPrivacyManager.isSystemVpnActive(context),
-                dnsEnabled = dnsEnabled,
+                dnsEnabled = false,
                 onRefreshClick = { scope.launch { refreshAllSources() } },
                 onExitClick = {
                     exoPlayer.stop()
@@ -1516,13 +1498,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         }
                         item { Text("Android Özel DNS (İsteğe Bağlı)", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                         item {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("Özel DNS sağlayıcısı", color = textPrimary)
-                                Switch(checked = dnsEnabled, onCheckedChange = {
-                                    dnsEnabled = it
-                                    prefs.edit().putBoolean("dns_enabled", it).apply()
-                                })
-                            }
+                            Text("Google DNS için aşağıdaki sağlayıcıyı seçip Android ayarlarından etkinleştirin.", color = textPrimary, fontSize = 12.sp)
                             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 NetworkPrivacyManager.dnsPresets.filter { it.second.isNotBlank() }.forEach { (label, ip) ->
                                     FilterChip(
