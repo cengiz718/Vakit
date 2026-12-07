@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
-import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import kotlinx.coroutines.Dispatchers
@@ -40,12 +39,9 @@ object NetworkPrivacyManager {
     }
 
     fun openPrivateDnsSettings(context: Context) {
-        val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            Settings.ACTION_PRIVATE_DNS_SETTINGS
-        } else {
-            Settings.ACTION_WIRELESS_SETTINGS
+        runCatching {
+            context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-        runCatching { context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     fun openSystemVpnSettings(context: Context) {
