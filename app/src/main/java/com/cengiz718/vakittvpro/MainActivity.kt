@@ -11,7 +11,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.net.VpnService
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -140,6 +143,24 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var adhanLeadMin by remember { mutableStateOf(prefs.getInt("adhan_lead_min", 0)) }
     var largeTextMode by remember { mutableStateOf(prefs.getBoolean("large_text", false)) }
     var kidsLockEnabled by remember { mutableStateOf(prefs.getBoolean("kids_lock", false)) }
+    var dnsEnabled by remember { mutableStateOf(prefs.getBoolean("dns_enabled", false)) }
+    var selectedDnsIp by remember { mutableStateOf(prefs.getString("dns_ip", "1.1.1.1") ?: "1.1.1.1") }
+    var vpnTunnelEnabled by remember { mutableStateOf(prefs.getBoolean("vpn_tunnel_enabled", false)) }
+    var vpnStatusText by remember { mutableStateOf("") }
+    val vpnPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            NetworkPrivacyManager.startDnsVpn(context, selectedDnsIp)
+            vpnTunnelEnabled = true
+            prefs.edit().putBoolean("vpn_tunnel_enabled", true).apply()
+            vpnStatusText = "Yerel DNS VPN aktif ($selectedDnsIp)"
+        } else {
+            vpnTunnelEnabled = false
+            prefs.edit().putBoolean("vpn_tunnel_enabled", false).apply()
+            vpnStatusText = "VPN izni verilmedi."
+        }
+    }
     var favoriteIds by remember { mutableStateOf(prefs.getStringSet("favorite_ids", emptySet()) ?: emptySet()) }
     var selectedChannelCat by remember { mutableStateOf("Tümü") }
     var githubQuery by remember { mutableStateOf(prefs.getString("github_query", "turkey iptv m3u json") ?: "turkey iptv m3u json") }
@@ -160,8 +181,12 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     val lastChId = prefs.getString("vakit_last_tv", "diyanet_tv")
     var activeChannel by remember { mutableStateOf(defaultChannels.find { it.id == lastChId } ?: defaultChannels.first()) }
 
-    var savedM3uUrl by remember { mutableStateOf(prefs.getString("m3u_url", "") ?: "") }
+    val defaultM3uUrls = PlaylistSources.DEFAULT_M3U_URLS.joinToString("\n")
+    var savedM3uUrl by remember { mutableStateOf(prefs.getString("m3u_url", defaultM3uUrls) ?: defaultM3uUrls) }
     var savedJsonUrl by remember { mutableStateOf(prefs.getString("json_url", "") ?: "") }
+    val defaultRepos = PlaylistSources.DEFAULT_REPO_URLS.joinToString("\n")
+    var savedRepoUrls by remember { mutableStateOf(prefs.getString("repo_urls", defaultRepos) ?: defaultRepos) }
+    var repoPlugins by remember { mutableStateOf<List<RepoPluginInfo>>(emptyList()) }
     var xtreamServer by remember { mutableStateOf(prefs.getString("xtream_server", "") ?: "") }
     var xtreamUser by remember { mutableStateOf(prefs.getString("xtream_user", "") ?: "") }
     var xtreamPass by remember { mutableStateOf(prefs.getString("xtream_pass", "") ?: "") }
@@ -231,18 +256,35 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
 
     suspend fun refreshAllSources() {
         val loaded = mutableListOf<StreamChannel>()
-        if (savedM3uUrl.isNotBlank()) {
-            runCatching { loaded += PlaylistSources.parseM3u(PlaylistSources.fetchText(savedM3uUrl), "M3U") }
+        val pluginsLoaded = mutableListOf<RepoPluginInfo>()
+        savedM3uUrl.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { m3uUrl ->
+            runCatching { loaded += PlaylistSources.parseM3u(PlaylistSources.fetchText(m3uUrl), "M3U") }
         }
         if (savedJsonUrl.isNotBlank()) {
-            runCatching { loaded += PlaylistSources.parseJsonChannels(PlaylistSources.fetchText(savedJsonUrl)) }
+            runCatching {
+                val res = PlaylistSources.importRepoOrJson(savedJsonUrl)
+                loaded += res.channels
+                pluginsLoaded += res.plugins
+            }
+        }
+        savedRepoUrls.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { repoUrl ->
+            runCatching {
+                val res = PlaylistSources.importRepoOrJson(repoUrl)
+                loaded += res.channels
+                pluginsLoaded += res.plugins
+            }
         }
         if (xtreamServer.isNotBlank() && xtreamUser.isNotBlank() && xtreamPass.isNotBlank()) {
             runCatching { loaded += PlaylistSources.fetchXtreamLiveStreams(xtreamServer, xtreamUser, xtreamPass) }
         }
+        if (pluginsLoaded.isNotEmpty()) {
+            repoPlugins = pluginsLoaded.distinctBy { it.name }
+        }
         if (loaded.isNotEmpty()) {
-            customChannels = loaded
-            sourceStatus = "${loaded.size} kanal otomatik güncellendi."
+            customChannels = loaded.distinctBy { "${it.name}_${it.streamUrl ?: it.webUrl}" }
+            sourceStatus = "${customChannels.size} kanal yüklendi (${repoPlugins.size} repo eklentisi)."
+        } else if (pluginsLoaded.isNotEmpty()) {
+            sourceStatus = "${repoPlugins.size} .cs3 eklentisi bulundu (doğrudan akış yok)."
         }
     }
 
@@ -457,7 +499,9 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    val chCats = listOf("Tümü", "Favoriler ★", "Canlı TV (HLS)", "Radyo (HLS)", "Web Radyo", "7/24 HD", "M3U", "JSON", "Xtream TV")
+                    val baseCats = listOf("Tümü", "Favoriler ★", "Canlı TV (HLS)", "Radyo (HLS)", "Web Radyo", "7/24 HD", "M3U", "JSON", "Xtream TV")
+                    val dynamicCats = remember(allChannels) { allChannels.map { it.type }.distinct().filter { it !in baseCats }.take(25) }
+                    val chCats = baseCats + dynamicCats
                     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         chCats.forEach { cat ->
                             val act = selectedChannelCat == cat
@@ -542,6 +586,15 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         item { OutlinedTextField(value = savedM3uUrl, onValueChange = { savedM3uUrl = it }, label = { Text("M3U / M3U8 URL") }, modifier = Modifier.fillMaxWidth()) }
                         item { OutlinedTextField(value = savedJsonUrl, onValueChange = { savedJsonUrl = it }, label = { Text("JSON Kanal Listesi URL (.json)") }, modifier = Modifier.fillMaxWidth()) }
                         item {
+                            Text("WioSpor & TurkSinema Repo (repo.json)", color = accentColor, fontWeight = FontWeight.Bold)
+                            OutlinedTextField(
+                                value = savedRepoUrls,
+                                onValueChange = { savedRepoUrls = it },
+                                label = { Text("Repo URL'leri (her satıra bir repo.json)") },
+                                modifier = Modifier.fillMaxWidth().height(95.dp)
+                            )
+                        }
+                        item {
                             Text("Xtream Codes Girişi", color = accentColor, fontWeight = FontWeight.Bold)
                             OutlinedTextField(value = xtreamServer, onValueChange = { xtreamServer = it }, label = { Text("Sunucu URL (http://...)") }, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(value = xtreamUser, onValueChange = { xtreamUser = it }, label = { Text("Kullanıcı Adı") }, modifier = Modifier.fillMaxWidth())
@@ -552,6 +605,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(onClick = {
                                     prefs.edit().putString("m3u_url", savedM3uUrl).putString("json_url", savedJsonUrl)
+                                        .putString("repo_urls", savedRepoUrls)
                                         .putString("xtream_server", xtreamServer).putString("xtream_user", xtreamUser).putString("xtream_pass", xtreamPass).apply()
                                     scope.launch {
                                         sourceStatus = "Kaynaklar yükleniyor..."
@@ -567,6 +621,10 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                 OutlinedButton(onClick = { customChannels = emptyList(); sourceStatus = "Özel kanallar temizlendi." }) { Text("Temizle", color = textPrimary) }
                             }
                             if (sourceStatus.isNotBlank()) Text(sourceStatus, color = accentColor, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                            if (repoPlugins.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text("Repo Eklentileri (${repoPlugins.size} adet • .cs3 eklentileri CloudStream 3 içindir, canlı kanallar TV & Radyo sekmesine eklenir):", color = textPrimary, fontSize = 11.sp)
+                            }
                         }
                     }
                 }
@@ -859,6 +917,79 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                 }
                             }) { Text("Şimdi GitHub'dan Ara & Çek", fontSize = 12.sp) }
                             if (githubStatus.isNotBlank()) Text(githubStatus, color = accentColor, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                        }
+                        item { Text("DNS & VPN (İsteğe Bağlı)", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                        item {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Özel DNS (DoH Çözümleme)", color = textPrimary)
+                                Switch(checked = dnsEnabled, onCheckedChange = {
+                                    dnsEnabled = it
+                                    prefs.edit().putBoolean("dns_enabled", it).apply()
+                                    if (it && vpnTunnelEnabled) {
+                                        NetworkPrivacyManager.startDnsVpn(context, selectedDnsIp)
+                                    }
+                                })
+                            }
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                NetworkPrivacyManager.dnsPresets.forEach { (label, ip) ->
+                                    FilterChip(
+                                        selected = selectedDnsIp == ip,
+                                        onClick = {
+                                            selectedDnsIp = ip
+                                            prefs.edit().putString("dns_ip", ip).apply()
+                                            if (vpnTunnelEnabled && ip.isNotBlank()) {
+                                                NetworkPrivacyManager.startDnsVpn(context, ip)
+                                            }
+                                        },
+                                        label = { Text(label, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = selectedDnsIp,
+                                onValueChange = {
+                                    selectedDnsIp = it
+                                    prefs.edit().putString("dns_ip", it).apply()
+                                },
+                                label = { Text("Özel DNS IP (örn. 1.1.1.1)") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Yerel DNS VPN Tüneli", color = textPrimary)
+                                Switch(checked = vpnTunnelEnabled, onCheckedChange = { enable ->
+                                    if (enable) {
+                                        val prepIntent = VpnService.prepare(context)
+                                        if (prepIntent != null) {
+                                            vpnPermissionLauncher.launch(prepIntent)
+                                        } else {
+                                            NetworkPrivacyManager.startDnsVpn(context, selectedDnsIp)
+                                            vpnTunnelEnabled = true
+                                            prefs.edit().putBoolean("vpn_tunnel_enabled", true).apply()
+                                            vpnStatusText = "Yerel DNS VPN aktif ($selectedDnsIp)"
+                                        }
+                                    } else {
+                                        NetworkPrivacyManager.stopDnsVpn(context)
+                                        vpnTunnelEnabled = false
+                                        prefs.edit().putBoolean("vpn_tunnel_enabled", false).apply()
+                                        vpnStatusText = "Yerel DNS VPN kapatıldı."
+                                    }
+                                })
+                            }
+                            val sysVpn = NetworkPrivacyManager.isSystemVpnActive(context)
+                            Text(
+                                text = if (sysVpn) "Sistem VPN Durumu: Bağlı" else "Sistem VPN Durumu: Bağlı değil",
+                                color = accentColor,
+                                fontSize = 12.sp
+                            )
+                            if (vpnStatusText.isNotBlank()) {
+                                Text(vpnStatusText, color = accentColor, fontSize = 12.sp)
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            OutlinedButton(onClick = { NetworkPrivacyManager.openSystemVpnSettings(context) }) {
+                                Text("Cihaz VPN Ayarlarını Aç", color = textPrimary, fontSize = 12.sp)
+                            }
                         }
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

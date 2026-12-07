@@ -7,14 +7,45 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
+data class RepoPluginInfo(
+    val name: String,
+    val description: String,
+    val url: String
+)
+
+data class RepoImportResult(
+    val repoName: String,
+    val channels: List<StreamChannel>,
+    val plugins: List<RepoPluginInfo>,
+    val message: String
+)
+
 object PlaylistSources {
+
+    const val DEFAULT_WIOSPOR_REPO_URL = "https://raw.githubusercontent.com/Wiojelt/WioSpor/main/repo.json"
+    const val DEFAULT_TURKSPOR_REPO_URL = "https://raw.githubusercontent.com/Wiojelt/TurkSpor/main/repo.json"
+    const val DEFAULT_TURKSINEMA_REPO_URL = "https://raw.githubusercontent.com/Wiojelt/TurkSinema/main/repo.json"
+    const val DEFAULT_RIPPLAY_REPO_URL = "https://raw.githubusercontent.com/Ripplay/cloudstream-repo/main/repo.json"
+
+    val DEFAULT_REPO_URLS = listOf(
+        DEFAULT_WIOSPOR_REPO_URL,
+        DEFAULT_TURKSPOR_REPO_URL,
+        DEFAULT_TURKSINEMA_REPO_URL,
+        DEFAULT_RIPPLAY_REPO_URL
+    )
+
+    val DEFAULT_M3U_URLS = listOf(
+        "https://gist.githubusercontent.com/zek/209bcd5888473014d4cc5d82390e7d56/raw",
+        "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_turkey.m3u8",
+        "https://raw.githubusercontent.com/mahirziyaokan/turkce-iptv/master/tr-00.m3u"
+    )
 
     suspend fun fetchText(urlStr: String): String = withContext(Dispatchers.IO) {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10000
-            readTimeout = 15000
+            readTimeout = 20000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "VakitTV-Pro/2.0")
+            setRequestProperty("User-Agent", "VakitTV-Pro/2.1")
         }
         conn.inputStream.bufferedReader().use { it.readText() }
     }
@@ -62,15 +93,27 @@ object PlaylistSources {
             JSONArray(trimmed)
         } else {
             val obj = JSONObject(trimmed)
-            obj.optJSONArray("channels") ?: obj.optJSONArray("streams") ?: JSONArray()
+            obj.optJSONArray("live_channels")
+                ?: obj.optJSONArray("channels")
+                ?: obj.optJSONArray("streams")
+                ?: JSONArray()
         }
         for (i in 0 until arr.length()) {
             val item = arr.optJSONObject(i) ?: continue
             val name = item.optString("name", item.optString("title", "Kanal ${i + 1}"))
-            val url = item.optString("url", item.optString("stream_url", ""))
+            var url = item.optString("stream_url", item.optString("url", ""))
+            if (url.isBlank()) {
+                val alts = item.optJSONArray("alternative_stream_urls")
+                if (alts != null && alts.length() > 0) {
+                    url = alts.optString(0, "")
+                }
+            }
             if (url.isBlank()) continue
-            val type = item.optString("group", item.optString("type", "JSON"))
-            val desc = item.optString("subtitle", "JSON Kanal Kaynağı")
+            val type = item.optString(
+                "category_name",
+                item.optString("group", item.optString("type", "JSON"))
+            ).ifBlank { "JSON" }
+            val desc = item.optString("subtitle", item.optString("stream_type", "JSON Kanal Kaynağı"))
             list.add(
                 StreamChannel(
                     id = "json_${i}_${name.hashCode()}",
@@ -83,6 +126,94 @@ object PlaylistSources {
             )
         }
         return list
+    }
+
+    suspend fun importRepoOrJson(urlStr: String): RepoImportResult {
+        val trimmedUrl = urlStr.trim()
+        val raw = fetchText(trimmedUrl)
+        val trimmed = raw.trim()
+
+        if (trimmed.startsWith("{")) {
+            val obj = JSONObject(trimmed)
+            val pluginLists = obj.optJSONArray("pluginLists")
+            if (pluginLists != null) {
+                val repoName = obj.optString("name", "Repo")
+                val plugins = mutableListOf<RepoPluginInfo>()
+                for (i in 0 until pluginLists.length()) {
+                    val listUrl = pluginLists.optString(i, "")
+                    if (listUrl.isBlank()) continue
+                    runCatching {
+                        val pRaw = fetchText(listUrl)
+                        val pArr = JSONArray(pRaw)
+                        for (j in 0 until pArr.length()) {
+                            val pObj = pArr.optJSONObject(j) ?: continue
+                            val pName = pObj.optString("name", "Eklenti")
+                            val pDesc = pObj.optString("description", "")
+                            val pUrl = pObj.optString("url", "")
+                            plugins.add(RepoPluginInfo(pName, pDesc, pUrl))
+                        }
+                    }
+                }
+
+                val channels = mutableListOf<StreamChannel>()
+                val baseDir = trimmedUrl.substringBeforeLast('/', "")
+                if (baseDir.isNotBlank()) {
+                    val candidateFiles = listOf("cifd2m_live.json", "channels.json", "live.json", "playlist.m3u", "playlist.m3u8")
+                    for (fname in candidateFiles) {
+                        val candidateUrl = "$baseDir/$fname"
+                        runCatching {
+                            val body = fetchText(candidateUrl)
+                            if (fname.endsWith(".json")) {
+                                channels += parseJsonChannels(body)
+                            } else {
+                                channels += parseM3u(body, repoName)
+                            }
+                        }
+                        if (channels.isNotEmpty()) break
+                    }
+
+                    if (channels.isEmpty()) {
+                        runCatching {
+                            val domRaw = fetchText("$baseDir/domains.json")
+                            val domObj = JSONObject(domRaw)
+                            val keys = domObj.keys()
+                            while (keys.hasNext()) {
+                                val provider = keys.next()
+                                val urls = domObj.optJSONArray(provider) ?: continue
+                                val firstUrl = urls.optString(0, "")
+                                if (firstUrl.isNotBlank()) {
+                                    channels.add(
+                                        StreamChannel(
+                                            id = "repo_web_${provider.hashCode()}",
+                                            name = provider,
+                                            type = "$repoName (Web)",
+                                            streamUrl = null,
+                                            webUrl = firstUrl,
+                                            subtitle = "Tarayıcıda açılan sağlayıcı"
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val msg = if (channels.isNotEmpty()) {
+                    "$repoName: ${channels.size} kaynak yüklendi (${plugins.size} .cs3 eklentisi listelendi)."
+                } else {
+                    "$repoName: ${plugins.size} .cs3 eklentisi bulundu. Not: .cs3 dosyaları CloudStream 3 gerektirir."
+                }
+                return RepoImportResult(repoName, channels, plugins, msg)
+            }
+        }
+
+        val directChannels = parseJsonChannels(raw)
+        return RepoImportResult(
+            repoName = "JSON",
+            channels = directChannels,
+            plugins = emptyList(),
+            message = "${directChannels.size} JSON kanalı yüklendi."
+        )
     }
 
     suspend fun fetchXtreamLiveStreams(
@@ -117,7 +248,7 @@ object PlaylistSources {
 
     suspend fun checkAppUpdate(
         releasesApiUrl: String = "https://api.github.com/repos/cengiz718/vakittv/releases/latest",
-        currentVersion: String = "2.0.0"
+        currentVersion: String = "2.1.0"
     ): Pair<String, String>? {
         return try {
             val raw = fetchText(releasesApiUrl)
