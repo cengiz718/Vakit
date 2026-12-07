@@ -1335,24 +1335,55 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         )
                     }
                     var kbCat by remember { mutableStateOf("Tümü") }
-                    val cats = listOf("Tümü", "Akaid", "Tefsir", "Siyer", "Peygamberler", "Sahabiler", "İlmihal", "Hadis", "Ahlak", "Dua", "İslam Tarihi")
-                    Column {
-                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            cats.forEach { c ->
-                                val act = kbCat == c
-                                Surface(shape = RoundedCornerShape(10.dp), color = if (act) accentColor else cardColor, modifier = Modifier.clickable { kbCat = c }) {
-                                    Text(c, color = if (act) Color.White else textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                    val cats = listOf("Tümü", "Akaid", "Tefsir", "Siyer", "Peygamberler", "Sahabiler", "İlmihal", "Hadis", "Ahlak", "Dua", "İslam Tarihi", "Dini Videolar")
+                    val religiousVideos = listOf(
+                        Triple("Diyanet TV — Resmî Videolar", "Kur'an, tefsir, sohbet ve dini programlar", "https://www.youtube.com/@diyanetv/videos"),
+                        Triple("TRT Diyanet Çocuk", "Çocuklara yönelik değerler eğitimi ve çizgi filmler", "https://www.youtube.com/@TRTDiyanetCocuk/videos"),
+                        Triple("Temelden Öğreniyorum — Besmele", "Besmele ve günlük dini bilgiler", "https://www.youtube.com/watch?v=W8XSzixXGjM"),
+                        Triple("Yıldızlar Gibi — İyiler Cemiyeti", "İyilik ve yardımlaşma temalı çizgi film", "https://www.youtube.com/watch?v=FCyR9gYxQ4k"),
+                        Triple("Değerler Takımı — Sorumluluk", "Sorumluluk ve güzel ahlak", "https://www.youtube.com/watch?v=QZ20g0_q-Fg"),
+                        Triple("Yunus Emre — TRT İzle", "Tarih ve maneviyat temalı dizi", "https://www.youtube.com/watch?v=ANayfUkfV-s")
+                    )
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (kbCat == "Dini Videolar") {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                item {
+                                    Text("Videolar uygulama içinde açılır. Oynatma YouTube bağlantısına ve içerik sahibinin gömme iznine bağlıdır.", color = textPrimary, fontSize = 12.sp)
+                                }
+                                items(religiousVideos) { video ->
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = cardColor),
+                                        modifier = Modifier.fillMaxWidth().clickable {
+                                            inAppYoutubeTitle = video.first
+                                            inAppYoutubeUrl = video.third
+                                        }
+                                    ) {
+                                        Column(modifier = Modifier.padding(14.dp)) {
+                                            Text(video.first, color = accentColor, fontWeight = FontWeight.Bold)
+                                            Text(video.second, color = textPrimary, fontSize = 12.sp)
+                                            Text("Uygulama içinde izle  ▶", color = accentColor, fontSize = 11.sp)
+                                        }
+                                    }
                                 }
                             }
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(kb.filter { kbCat == "Tümü" || it.category == kbCat }) { item ->
-                                Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
-                                    Column(modifier = Modifier.padding(14.dp)) {
-                                        Text("[${item.category}] ${item.title}", color = accentColor, fontWeight = FontWeight.Bold)
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(item.body, color = textPrimary, fontSize = (13 * textScale).sp)
+                        } else {
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                cats.forEach { c ->
+                                    val act = kbCat == c
+                                    Surface(shape = RoundedCornerShape(10.dp), color = if (act) accentColor else cardColor, modifier = Modifier.clickable { kbCat = c }) {
+                                        Text(c, color = if (act) Color.White else textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(kb.filter { kbCat == "Tümü" || it.category == kbCat }) { item ->
+                                    Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
+                                        Column(modifier = Modifier.padding(14.dp)) {
+                                            Text("[${item.category}] ${item.title}", color = accentColor, fontWeight = FontWeight.Bold)
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(item.body, color = textPrimary, fontSize = (13 * textScale).sp)
+                                        }
                                     }
                                 }
                             }
