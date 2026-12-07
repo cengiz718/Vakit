@@ -1,3 +1,43 @@
-# Vakit
+# Zaman TV & Radyo
 
-Initial repository setup for Zip2Git.
+Android telefonlar ve Android TV / Mi Box için TV, radyo, film-dizi kaynakları ve dini içerik uygulaması.
+
+## Sürüm
+- **2.3.0** (versionCode 5)
+- Paket: `com.cengiz718.vakittvpro`
+- Minimum Android: 7.0 (API 24)
+- Arayüz: Jetpack Compose
+- Oynatıcı: AndroidX Media3 / ExoPlayer
+
+## Modüller
+- TV ve radyo: M3U/M3U8, JSON, repo.json ve Xtream kaynakları; yerel dosya içe aktarma
+- Oynatıcı: tam ekran, kalite seçimi, altyazı izi aç/kapatma ve XMLTV EPG
+- Film & dizi kaynakları
+- Dini bilgi kütüphanesi: akaid, siyer, tefsir, peygamberler, sahabiler, hadis ve ahlak
+- Dini videolar: YouTube bağlantıları uygulama içi WebView oynatımında açılır
+- Namaz vakitleri, kıble, ezan hatırlatması ve zikirmatik
+- Harem Altın piyasa sayfası, TRT Haber ve Adıyaman 5 günlük hava tahmini
+- Kaynak, piyasa sayfası ve hava verileri için son yenileme tarih/saat bilgisi
+
+## Veri güncelliği
+- Hava tahmini Open-Meteo üzerinden alınır; ekrandaki saat uygulamanın başarılı veri alış zamanıdır.
+- Altın/döviz ekranı Harem Altın'ın canlı web sayfasını uygulama içinde gösterir; saat sayfanın son yüklenme saatidir, fiyat sağlayıcısının kendi kotasyon zamanı değildir.
+- Yayın listesi/EPG için son başarılı kaynak yükleme zamanı gösterilir.
+- YouTube videoları yayın sahibinin gömme/oynatma izinlerine ve bağlantının erişilebilir olmasına bağlıdır.
+
+## Derleme
+GitHub Actions, her push ve pull request'te birim testlerini çalıştırır; başarılı olursa Debug APK ve imzasız Release APK üretip artefakt olarak yükler.
+
+Yerel derleme:
+```bash
+gradle testDebugUnitTest
+gradle assembleDebug
+gradle assembleRelease
+```
+
+> Release APK imzalama için uygulama sahibine ait Android keystore gerekir. Debug APK test amaçlıdır.
+
+## Güvenlik ve sınırlar
+- Uygulama kendi VPN tünelini kurmaz. DNS tercihi Android'in sistem Özel DNS ayarları üzerinden yapılır.
+- IPTV kaynaklarının yayın hakları ve erişilebilirliği kaynak sağlayıcıya bağlıdır. Yalnızca kullanma hakkınız olan yayın listelerini ekleyin.
+- Üçüncü taraf YouTube ve web içerikleri uygulamanın kontrolü dışındadır.
