@@ -974,7 +974,6 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
 
             when (selectedTab) {
                 0 -> {
-                0 -> {
                     if (inAppYoutubeUrl != null) {
                         Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
