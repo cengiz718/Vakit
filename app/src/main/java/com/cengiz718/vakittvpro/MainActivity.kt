@@ -106,6 +106,19 @@ data class NewsEntry(
     val url: String
 )
 
+private fun turkishChannelCategory(channel: StreamChannel): String {
+    val text = "${channel.type} ${channel.name}".lowercase(Locale("tr", "TR"))
+    return when {
+        listOf("çocuk", "cocuk", "kids").any { text.contains(it) } -> "Çocuk"
+        listOf("radyo", "radio", " fm", "powertürk", "powerturk", "kral").any { text.contains(it) } -> "Radyo"
+        listOf("haber", "news", "cnn türk", "ntv", "habertürk", "24 tv", "bloomberg").any { text.contains(it) } -> "Haber"
+        listOf("spor", "sport", "a spor", "ht spor").any { text.contains(it) } -> "Spor"
+        listOf("belgesel", "documentary", "kültür", "culture", "trt 2", "trt türk").any { text.contains(it) } -> "Belgesel & Kültür"
+        listOf("diyanet", "kuran", "kur'an", "mekke", "medine", "haram", "nebevi", "dini").any { text.contains(it) } -> "Dini Yayınlar"
+        else -> "Ulusal TV"
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -217,15 +230,71 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
 
     val defaultChannels = remember {
         listOf(
-            StreamChannel("diyanet_tv", "Diyanet TV", "Canlı TV (HLS)", "https://eustr73.mediatriple.net/videoonlylive/mtkgeuihrlfwlive/uystkxrvlxl/playlist.m3u8", "https://www.diyanet.tv/ozel-yayinlar/video/canli-izle", "Resmî canlı TV akışı"),
-            StreamChannel("diyanet_radio", "Diyanet Sesli Yayın", "Radyo (HLS)", "https://eustr73.mediatriple.net/audioonlylive/mtkgeuihrlfwlive/uystkxrvlxl/playlist.m3u8", "https://diyanetkuranradyo.com/canli-dinle", "Kur'an-ı Kerim tilaveti, meal ve sohbetler"),
-            StreamChannel("kuran_radyo", "Diyanet Kur'an Radyo (88.2 FM)", "Web Radyo", null, "https://diyanetkuranradyo.com/canli-dinle", "7/24 Hatim, Meal ve Tefsir"),
-            StreamChannel("mekke_medine", "Mescid-i Haram & Mescid-i Nebevi", "7/24 HD", null, "https://makkahlive.net/tr", "Mekke (Kâbe) ve Medine canlı yayınları")
+            // Dini yayınlar
+            StreamChannel("diyanet_tv", "Diyanet TV", "Dini Yayınlar", "https://eustr73.mediatriple.net/videoonlylive/mtkgeuihrlfwlive/uystkxrvlxl/playlist.m3u8", "https://www.diyanet.tv/ozel-yayinlar/video/canli-izle", "Resmî canlı yayın akışı"),
+            StreamChannel("diyanet_radio", "Diyanet Radyo", "Radyo", "https://eustr73.mediatriple.net/audioonlylive/mtkgeuihrlfwlive/uystkxrvlxl/playlist.m3u8", "https://diyanetkuranradyo.com/canli-dinle", "Kur'an tilaveti, meal ve sohbetler"),
+            StreamChannel("kuran_radyo", "Diyanet Kur'an Radyo", "Radyo", null, "https://diyanetkuranradyo.com/canli-dinle", "Kur'an-ı Kerim, hatim ve tefsir"),
+            StreamChannel("mekke_medine", "Mekke ve Medine Canlı Yayın", "Dini Yayınlar", null, "https://makkahlive.net/tr", "Mescid-i Haram ve Mescid-i Nebevi yayınları"),
+            StreamChannel("diyanet_cocuk", "Diyanet Çocuk", "Çocuk", null, "https://www.youtube.com/@TRTDiyanetCocuk/videos", "Çocuklara yönelik dinî ve eğitici videolar"),
+
+            // Ulusal TV
+            StreamChannel("trt1", "TRT 1", "Ulusal TV", null, "https://www.trt1.com.tr/canli-izle", "TRT 1 resmî canlı yayın sayfası"),
+            StreamChannel("atv", "ATV", "Ulusal TV", null, "https://www.atv.com.tr/webtv/canli-yayin", "ATV resmî canlı yayın sayfası"),
+            StreamChannel("kanal_d", "Kanal D", "Ulusal TV", null, "https://www.kanald.com.tr/canli-yayin", "Kanal D resmî canlı yayın sayfası"),
+            StreamChannel("show_tv", "Show TV", "Ulusal TV", null, "https://www.showtv.com.tr/canli-yayin", "Show TV resmî canlı yayın sayfası"),
+            StreamChannel("star_tv", "Star TV", "Ulusal TV", null, "https://www.startv.com.tr/canli-yayin", "Star TV resmî canlı yayın sayfası"),
+            StreamChannel("now_tv", "NOW", "Ulusal TV", null, "https://www.nowtv.com.tr/canli-yayin", "NOW resmî canlı yayın sayfası"),
+            StreamChannel("tv8", "TV8", "Ulusal TV", null, "https://www.tv8.com.tr/canli-yayin", "TV8 resmî canlı yayın sayfası"),
+            StreamChannel("kanal7", "Kanal 7", "Ulusal TV", null, "https://www.kanal7.com/canli-izle", "Kanal 7 resmî canlı yayın sayfası"),
+            StreamChannel("360", "360", "Ulusal TV", null, "https://www.tv360.com.tr/", "360 resmî yayın sitesi"),
+            StreamChannel("beyaz_tv", "Beyaz TV", "Ulusal TV", null, "https://www.beyaztv.com.tr/", "Beyaz TV resmî yayın sitesi"),
+            StreamChannel("halk_tv", "Halk TV", "Ulusal TV", null, "https://halktv.com.tr/canli-yayin", "Halk TV resmî canlı yayın sayfası"),
+            StreamChannel("sozcu_tv", "Sözcü TV", "Ulusal TV", null, "https://www.sozcu.com.tr/tv", "Sözcü TV resmî yayın sayfası"),
+
+            // Haber
+            StreamChannel("trt_haber", "TRT Haber", "Haber", null, "https://www.trthaber.com/canli-yayin-izle.html", "TRT Haber resmî canlı yayın sayfası"),
+            StreamChannel("a_haber", "A Haber", "Haber", null, "https://www.ahaber.com.tr/canli-yayin", "A Haber resmî canlı yayın sayfası"),
+            StreamChannel("cnn_turk", "CNN Türk", "Haber", null, "https://www.cnnturk.com/canli-yayin", "CNN Türk resmî canlı yayın sayfası"),
+            StreamChannel("ntv", "NTV", "Haber", null, "https://www.ntv.com.tr/canli-yayin", "NTV resmî canlı yayın sayfası"),
+            StreamChannel("haberturk", "Habertürk", "Haber", null, "https://www.haberturk.com/canliyayin", "Habertürk resmî canlı yayın sayfası"),
+            StreamChannel("24_tv", "24 TV", "Haber", null, "https://www.yirmidort.tv/", "24 TV resmî yayın sitesi"),
+            StreamChannel("bloomberg_ht", "Bloomberg HT", "Haber", null, "https://www.bloomberght.com/tv", "Bloomberg HT resmî yayın sayfası"),
+
+            // Spor
+            StreamChannel("trt_spor", "TRT Spor", "Spor", null, "https://www.trtspor.com.tr/canli-yayin", "TRT Spor resmî canlı yayın sayfası"),
+            StreamChannel("trt_spor_yildiz", "TRT Spor Yıldız", "Spor", null, "https://www.trtspor.com.tr/", "TRT Spor resmî yayın sitesi"),
+            StreamChannel("a_spor", "A Spor", "Spor", null, "https://www.aspor.com.tr/webtv/canli-yayin", "A Spor resmî canlı yayın sayfası"),
+            StreamChannel("ht_spor", "HT Spor", "Spor", null, "https://www.htspor.com/canliyayin", "HT Spor resmî canlı yayın sayfası"),
+
+            // Belgesel ve kültür
+            StreamChannel("trt_belgesel", "TRT Belgesel", "Belgesel & Kültür", null, "https://www.trtbelgesel.com.tr/canli-izle", "TRT Belgesel resmî canlı yayın sayfası"),
+            StreamChannel("trt2", "TRT 2", "Belgesel & Kültür", null, "https://www.trt2.com.tr/canli-izle", "Sanat, kültür ve belgesel yayınları"),
+            StreamChannel("trt_turk", "TRT Türk", "Belgesel & Kültür", null, "https://www.trtturk.com.tr/", "TRT Türk resmî yayın sitesi"),
+
+            // Türkçe radyo
+            StreamChannel("trt_radyo1", "TRT Radyo 1", "Radyo", null, "https://www.trtdinle.com/radyolar", "Haber, kültür, eğitim ve spor"),
+            StreamChannel("trt_fm", "TRT FM", "Radyo", null, "https://www.trtdinle.com/radyolar", "Türkçe pop ve güncel müzik"),
+            StreamChannel("trt_turku", "TRT Türkü", "Radyo", null, "https://www.trtdinle.com/radyolar", "Türk halk müziği ve türküler"),
+            StreamChannel("trt_nagme", "TRT Nağme", "Radyo", null, "https://www.trtdinle.com/radyolar", "Türk sanat müziği"),
+            StreamChannel("trt_radyo_haber", "TRT Radyo Haber", "Radyo", null, "https://www.trtdinle.com/radyolar", "Türkiye ve dünyadan haberler"),
+            StreamChannel("kral_fm", "Kral FM", "Radyo", null, "https://www.kralmuzik.com.tr/kral-fm/canli-dinle", "Türkçe müzik ve arabesk"),
+            StreamChannel("powerturk", "PowerTürk", "Radyo", null, "https://www.powerapp.com.tr/powerturk", "Türkçe pop"),
+            StreamChannel("super_fm", "Süper FM", "Radyo", null, "https://www.superfm.com.tr/canli-dinle", "Türkçe pop"),
+            StreamChannel("alem_fm", "Alem FM", "Radyo", null, "https://www.alemfm.com.tr/canli-dinle", "Türkçe pop ve eğlence"),
+            StreamChannel("radyo7", "Radyo 7", "Radyo", null, "https://www.radyo7.com.tr/canli-dinle", "Türkçe müzik ve sohbet"),
+            StreamChannel("joyturk", "JoyTürk", "Radyo", null, "https://www.joyturk.com/", "Türkçe pop ve slow"),
+            StreamChannel("slowturk", "SlowTürk", "Radyo", null, "https://www.slowturk.com.tr/", "Türkçe slow müzik"),
+            StreamChannel("number_one_turk", "Number One Türk", "Radyo", null, "https://www.numberone.com.tr/", "Türkçe hit müzik"),
+            StreamChannel("radyo_d", "Radyo D", "Radyo", null, "https://www.radyod.com.tr/", "Türkçe pop müzik")
         )
     }
 
     var customChannels by remember { mutableStateOf<List<StreamChannel>>(emptyList()) }
-    val allChannels = remember(defaultChannels, customChannels) { defaultChannels + customChannels }
+    val allChannels = remember(defaultChannels, customChannels) {
+        (defaultChannels + customChannels)
+            .map { it.copy(type = turkishChannelCategory(it)) }
+            .distinctBy { "${it.id}_${it.streamUrl ?: it.webUrl}" }
+    }
     val lastChId = prefs.getString("vakit_last_tv", "diyanet_tv")
     var activeChannel by remember { mutableStateOf(defaultChannels.find { it.id == lastChId } ?: defaultChannels.first()) }
     val currentEpg = remember(epgProgrammes, activeChannel) { EpgDataSource.currentProgramme(epgProgrammes, activeChannel.name) }
@@ -509,7 +578,9 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 toggleFullscreen(true)
             }
         } else {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ch.webUrl)))
+            exoPlayer.pause()
+            inAppYoutubeTitle = ch.name
+            inAppYoutubeUrl = ch.webUrl
         }
     }
 
@@ -903,6 +974,37 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
 
             when (selectedTab) {
                 0 -> {
+                0 -> {
+                    if (inAppYoutubeUrl != null) {
+                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(inAppYoutubeTitle, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { inAppYoutubeUrl = null }) { Text("Kanal listesine dön") }
+                            }
+                            AndroidView(
+                                factory = { ctx ->
+                                    android.webkit.WebView(ctx).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.mediaPlaybackRequiresUserGesture = false
+                                        settings.loadsImagesAutomatically = true
+                                        settings.setSupportMultipleWindows(false)
+                                        settings.javaScriptCanOpenWindowsAutomatically = false
+                                        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                        webViewClient = object : android.webkit.WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                                                val scheme = request?.url?.scheme
+                                                return scheme != "http" && scheme != "https"
+                                            }
+                                        }
+                                        webChromeClient = android.webkit.WebChromeClient()
+                                        loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().weight(1f)
+                            )
+                        }
+                    } else {
                     // GELİŞMİŞ VIP TV & RADYO PLAYER
                     Surface(
                         color = cardColor,
@@ -1123,9 +1225,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    val baseCats = listOf("Tümü", "Favoriler ★", "Canlı TV (HLS)", "Radyo (HLS)", "Web Radyo", "7/24 HD", "M3U", "JSON", "Xtream TV")
-                    val dynamicCats = remember(allChannels) { allChannels.map { it.type }.distinct().filter { it !in baseCats }.take(25) }
-                    val chCats = baseCats + dynamicCats
+                    val chCats = listOf("Tümü", "Favoriler ★", "Ulusal TV", "Haber", "Spor", "Belgesel & Kültür", "Dini Yayınlar", "Radyo", "Çocuk")
                     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         chCats.forEach { cat ->
                             val act = selectedChannelCat == cat
@@ -1138,7 +1238,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             val catOk = when (selectedChannelCat) {
                                 "Tümü" -> true
                                 "Favoriler ★" -> favoriteIds.contains(ch.id)
-                                else -> ch.type.contains(selectedChannelCat, ignoreCase = true)
+                                else -> ch.type == selectedChannelCat
                             }
                             val queryOk = channelSearchQuery.isBlank() ||
                                 ch.name.contains(channelSearchQuery, ignoreCase = true) ||
@@ -1222,6 +1322,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                 }
                             }
                         }
+                    }
                     }
                 }
                 1 -> {

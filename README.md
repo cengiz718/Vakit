@@ -12,6 +12,7 @@ Android telefonlar ve Android TV / Mi Box için TV, radyo, film-dizi kaynakları
 ## Modüller
 - TV ve radyo: M3U/M3U8, JSON, repo.json ve Xtream kaynakları; yerel dosya içe aktarma
 - Oynatıcı: tam ekran, kalite seçimi, altyazı izi aç/kapatma ve XMLTV EPG
+- TV & Radyo: Türkçe ulusal TV, haber, spor, belgesel/kültür, dini yayınlar ve radyo kanalları kategorili; resmî yayın sayfaları uygulama içinde açılır
 - Haberler: TRT Haber, Anadolu Ajansı, BBC Türkçe, DW Türkçe ve NTV çoklu RSS akışı; haberler uygulama içinde açılır
 - Film & dizi kaynakları
 - Dini bilgi kütüphanesi: akaid, siyer, tefsir, peygamberler, sahabiler, hadis ve ahlak
