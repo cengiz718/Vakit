@@ -165,7 +165,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var largeTextMode by remember { mutableStateOf(prefs.getBoolean("large_text", false)) }
     var kidsLockEnabled by remember { mutableStateOf(prefs.getBoolean("kids_lock", false)) }
     var dnsEnabled by remember { mutableStateOf(prefs.getBoolean("dns_enabled", false)) }
-    var selectedDnsIp by remember { mutableStateOf(prefs.getString("dns_ip", "1.1.1.1") ?: "1.1.1.1") }
+    var selectedDnsIp by remember { mutableStateOf(prefs.getString("dns_ip", "8.8.8.8") ?: "8.8.8.8") }
     var vpnTunnelEnabled by remember { mutableStateOf(prefs.getBoolean("vpn_tunnel_enabled", false)) }
     var vpnStatusText by remember { mutableStateOf("") }
     val vpnPermissionLauncher = rememberLauncherForActivityResult(
@@ -670,7 +670,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 cardColor = cardColor,
                 textPrimary = textPrimary,
                 channelCount = allChannels.size,
-                vpnActive = vpnTunnelEnabled || NetworkPrivacyManager.isSystemVpnActive(context),
+                vpnActive = NetworkPrivacyManager.isSystemVpnActive(context),
                 dnsEnabled = dnsEnabled,
                 onRefreshClick = { scope.launch { refreshAllSources() } },
                 onExitClick = {
@@ -1514,77 +1514,40 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             }) { Text("Şimdi GitHub'dan Ara & Çek", fontSize = 12.sp) }
                             if (githubStatus.isNotBlank()) Text(githubStatus, color = accentColor, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                         }
-                        item { Text("DNS & VPN (İsteğe Bağlı)", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                        item { Text("Android Özel DNS (İsteğe Bağlı)", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                         item {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("Özel DNS (DoH Çözümleme)", color = textPrimary)
+                                Text("Özel DNS sağlayıcısı", color = textPrimary)
                                 Switch(checked = dnsEnabled, onCheckedChange = {
                                     dnsEnabled = it
                                     prefs.edit().putBoolean("dns_enabled", it).apply()
-                                    if (it && vpnTunnelEnabled) {
-                                        NetworkPrivacyManager.startDnsVpn(context, selectedDnsIp)
-                                    }
                                 })
                             }
                             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                NetworkPrivacyManager.dnsPresets.forEach { (label, ip) ->
+                                NetworkPrivacyManager.dnsPresets.filter { it.second.isNotBlank() }.forEach { (label, ip) ->
                                     FilterChip(
                                         selected = selectedDnsIp == ip,
                                         onClick = {
                                             selectedDnsIp = ip
                                             prefs.edit().putString("dns_ip", ip).apply()
-                                            if (vpnTunnelEnabled && ip.isNotBlank()) {
-                                                NetworkPrivacyManager.startDnsVpn(context, ip)
-                                            }
                                         },
                                         label = { Text(label, fontSize = 11.sp) }
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            OutlinedTextField(
-                                value = selectedDnsIp,
-                                onValueChange = {
-                                    selectedDnsIp = it
-                                    prefs.edit().putString("dns_ip", it).apply()
-                                },
-                                label = { Text("Özel DNS IP (örn. 1.1.1.1)") },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("Yerel DNS VPN Tüneli", color = textPrimary)
-                                Switch(checked = vpnTunnelEnabled, onCheckedChange = { enable ->
-                                    if (enable) {
-                                        val prepIntent = VpnService.prepare(context)
-                                        if (prepIntent != null) {
-                                            vpnPermissionLauncher.launch(prepIntent)
-                                        } else {
-                                            NetworkPrivacyManager.startDnsVpn(context, selectedDnsIp)
-                                            vpnTunnelEnabled = true
-                                            prefs.edit().putBoolean("vpn_tunnel_enabled", true).apply()
-                                            vpnStatusText = "Yerel DNS VPN aktif ($selectedDnsIp)"
-                                        }
-                                    } else {
-                                        NetworkPrivacyManager.stopDnsVpn(context)
-                                        vpnTunnelEnabled = false
-                                        prefs.edit().putBoolean("vpn_tunnel_enabled", false).apply()
-                                        vpnStatusText = "Yerel DNS VPN kapatıldı."
-                                    }
-                                })
-                            }
-                            val sysVpn = NetworkPrivacyManager.isSystemVpnActive(context)
                             Text(
-                                text = if (sysVpn) "Sistem VPN Durumu: Bağlı" else "Sistem VPN Durumu: Bağlı değil",
+                                "Android Özel DNS ana bilgisayar adı: ${NetworkPrivacyManager.privateDnsHostname(selectedDnsIp)}",
                                 color = accentColor,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 6.dp)
                             )
-                            if (vpnStatusText.isNotBlank()) {
-                                Text(vpnStatusText, color = accentColor, fontSize = 12.sp)
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            OutlinedButton(onClick = { NetworkPrivacyManager.openSystemVpnSettings(context) }) {
-                                Text("Cihaz VPN Ayarlarını Aç", color = textPrimary, fontSize = 12.sp)
+                            Text(
+                                "Ayarlar düğmesi Android'in kendi Özel DNS ekranını açar. Bu yöntem cihaz genelinde DNS ayarıdır; uygulama sahte bir VPN tüneli başlatmaz.",
+                                color = textPrimary,
+                                fontSize = 11.sp
+                            )
+                            OutlinedButton(onClick = { NetworkPrivacyManager.openPrivateDnsSettings(context) }) {
+                                Text("Android Özel DNS Ayarlarını Aç", color = textPrimary, fontSize = 12.sp)
                             }
                         }
                         item {
