@@ -1261,7 +1261,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             catOk && queryOk
                         }
                     }
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(filteredChannels) { ch ->
                             val isFav = favoriteIds.contains(ch.id)
                             val isActive = activeChannel.id == ch.id
