@@ -1063,6 +1063,17 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             },
                             modifier = Modifier.fillMaxSize()
                         )
+                        if (activeChannel.type == "Radyo") {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Radio, contentDescription = null, tint = accentColor, modifier = Modifier.size(54.dp))
+                                Text("CANLI RADYO", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                                Text(activeChannel.name, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                            }
+                        }
                     }
                     if (playerErrorMsg != null) {
                         Spacer(modifier = Modifier.height(6.dp))
