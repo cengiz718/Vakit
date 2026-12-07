@@ -110,6 +110,12 @@ class VakitDnsVpnService : VpnService() {
         vpnInterface = null
     }
 
+    override fun onRevoke() {
+        stopVpnTunnel()
+        stopSelf()
+        super.onRevoke()
+    }
+
     override fun onDestroy() {
         stopVpnTunnel()
         super.onDestroy()

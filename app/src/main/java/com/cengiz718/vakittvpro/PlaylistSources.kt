@@ -10,14 +10,16 @@ import java.net.URL
 data class RepoPluginInfo(
     val name: String,
     val description: String,
-    val url: String
+    val url: String,
+    val iconUrl: String? = null
 )
 
 data class RepoImportResult(
     val repoName: String,
     val channels: List<StreamChannel>,
     val plugins: List<RepoPluginInfo>,
-    val message: String
+    val message: String,
+    val iconUrl: String? = null
 )
 
 object PlaylistSources {
@@ -45,7 +47,7 @@ object PlaylistSources {
             connectTimeout = 10000
             readTimeout = 20000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "VakitTV-Pro/2.1")
+            setRequestProperty("User-Agent", "VakitTV-Pro/2.2")
         }
         conn.inputStream.bufferedReader().use { it.readText() }
     }
@@ -55,6 +57,7 @@ object PlaylistSources {
         val lines = content.lines()
         var currentTitle: String? = null
         var currentGroup = sourceLabel
+        var currentLogo: String? = null
 
         for (raw in lines) {
             val line = raw.trim()
@@ -62,6 +65,8 @@ object PlaylistSources {
             if (line.startsWith("#EXTINF", ignoreCase = true)) {
                 val grpMatch = Regex("""group-title="([^"]*)"""").find(line)
                 currentGroup = grpMatch?.groupValues?.getOrNull(1)?.ifBlank { sourceLabel } ?: sourceLabel
+                val logoMatch = Regex("""tvg-logo="([^"]*)"""").find(line)
+                currentLogo = logoMatch?.groupValues?.getOrNull(1)?.takeIf { it.startsWith("http") }
                 val commaIdx = line.lastIndexOf(',')
                 currentTitle = if (commaIdx != -1 && commaIdx + 1 < line.length) {
                     line.substring(commaIdx + 1).trim()
@@ -77,10 +82,12 @@ object PlaylistSources {
                         type = currentGroup,
                         streamUrl = line,
                         webUrl = line,
-                        subtitle = "M3U / M3U8 yayını"
+                        subtitle = "M3U / M3U8 Canlı Yayın",
+                        logoUrl = currentLogo
                     )
                 )
                 currentTitle = null
+                currentLogo = null
             }
         }
         return list
@@ -114,6 +121,8 @@ object PlaylistSources {
                 item.optString("group", item.optString("type", "JSON"))
             ).ifBlank { "JSON" }
             val desc = item.optString("subtitle", item.optString("stream_type", "JSON Kanal Kaynağı"))
+            val logo = item.optString("logo_url", item.optString("poster_url", item.optString("image_url", item.optString("logo", ""))))
+                .takeIf { it.startsWith("http") }
             list.add(
                 StreamChannel(
                     id = "json_${i}_${name.hashCode()}",
@@ -121,7 +130,8 @@ object PlaylistSources {
                     type = type,
                     streamUrl = url,
                     webUrl = url,
-                    subtitle = desc
+                    subtitle = desc,
+                    logoUrl = logo
                 )
             )
         }
@@ -138,6 +148,7 @@ object PlaylistSources {
             val pluginLists = obj.optJSONArray("pluginLists")
             if (pluginLists != null) {
                 val repoName = obj.optString("name", "Repo")
+                val repoIcon = obj.optString("iconUrl", "").takeIf { it.startsWith("http") }
                 val plugins = mutableListOf<RepoPluginInfo>()
                 for (i in 0 until pluginLists.length()) {
                     val listUrl = pluginLists.optString(i, "")
@@ -150,7 +161,8 @@ object PlaylistSources {
                             val pName = pObj.optString("name", "Eklenti")
                             val pDesc = pObj.optString("description", "")
                             val pUrl = pObj.optString("url", "")
-                            plugins.add(RepoPluginInfo(pName, pDesc, pUrl))
+                            val pIcon = pObj.optString("iconUrl", "").takeIf { it.startsWith("http") } ?: repoIcon
+                            plugins.add(RepoPluginInfo(pName, pDesc, pUrl, pIcon))
                         }
                     }
                 }
@@ -189,7 +201,8 @@ object PlaylistSources {
                                             type = "$repoName (Web)",
                                             streamUrl = null,
                                             webUrl = firstUrl,
-                                            subtitle = "Tarayıcıda açılan sağlayıcı"
+                                            subtitle = "Tarayıcıda açılan sağlayıcı",
+                                            logoUrl = repoIcon
                                         )
                                     )
                                 }
@@ -203,7 +216,7 @@ object PlaylistSources {
                 } else {
                     "$repoName: ${plugins.size} .cs3 eklentisi bulundu. Not: .cs3 dosyaları CloudStream 3 gerektirir."
                 }
-                return RepoImportResult(repoName, channels, plugins, msg)
+                return RepoImportResult(repoName, channels, plugins, msg, repoIcon)
             }
         }
 
@@ -231,6 +244,7 @@ object PlaylistSources {
             val streamId = obj.optInt("stream_id", -1)
             if (streamId <= 0) continue
             val name = obj.optString("name", "Xtream #$streamId")
+            val icon = obj.optString("stream_icon", "").takeIf { it.startsWith("http") }
             val streamUrl = "$base/live/${username.trim()}/${password.trim()}/$streamId.m3u8"
             list.add(
                 StreamChannel(
@@ -239,7 +253,8 @@ object PlaylistSources {
                     type = "Xtream TV",
                     streamUrl = streamUrl,
                     webUrl = streamUrl,
-                    subtitle = "Xtream Codes Canlı Yayın"
+                    subtitle = "Xtream Codes Canlı Yayın",
+                    logoUrl = icon
                 )
             )
         }
@@ -247,16 +262,30 @@ object PlaylistSources {
     }
 
     suspend fun checkAppUpdate(
-        releasesApiUrl: String = "https://api.github.com/repos/cengiz718/vakittv/releases/latest",
+        releasesApiUrl: String = "https://api.github.com/repos/cengiz718/Vakit/releases/latest",
         currentVersion: String = "2.1.0"
     ): Pair<String, String>? {
         return try {
             val raw = fetchText(releasesApiUrl)
             val obj = JSONObject(raw)
-            val tag = obj.optString("tag_name", "").removePrefix("v")
+            val tag = obj.optString("tag_name", "").removePrefix("v").trim()
             val htmlUrl = obj.optString("html_url", "")
-            if (tag.isNotBlank() && tag != currentVersion && htmlUrl.isNotBlank()) {
-                tag to htmlUrl
+            var apkUrl = ""
+            val assets = obj.optJSONArray("assets")
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(i) ?: continue
+                    val name = asset.optString("name", "")
+                    val dl = asset.optString("browser_download_url", "")
+                    if (name.endsWith(".apk", ignoreCase = true) && dl.isNotBlank()) {
+                        apkUrl = dl
+                        break
+                    }
+                }
+            }
+            val targetUrl = apkUrl.ifBlank { htmlUrl }
+            if (tag.isNotBlank() && tag != currentVersion.removePrefix("v").trim() && targetUrl.isNotBlank()) {
+                tag to targetUrl
             } else {
                 null
             }

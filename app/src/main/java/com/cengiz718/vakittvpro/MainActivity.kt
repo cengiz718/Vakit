@@ -16,7 +16,17 @@ import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -56,7 +66,8 @@ data class StreamChannel(
     val type: String,
     val streamUrl: String?,
     val webUrl: String,
-    val subtitle: String
+    val subtitle: String,
+    val logoUrl: String? = null
 )
 
 data class KnowledgeCard(
@@ -163,6 +174,9 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     }
     var favoriteIds by remember { mutableStateOf(prefs.getStringSet("favorite_ids", emptySet()) ?: emptySet()) }
     var selectedChannelCat by remember { mutableStateOf("Tümü") }
+    var channelSearchQuery by remember { mutableStateOf("") }
+    var playerErrorMsg by remember { mutableStateOf<String?>(null) }
+    var playerRetryCount by remember { mutableStateOf(0) }
     var githubQuery by remember { mutableStateOf(prefs.getString("github_query", "turkey iptv m3u json") ?: "turkey iptv m3u json") }
     var githubAutoEnabled by remember { mutableStateOf(prefs.getBoolean("github_auto", false)) }
     var githubStatus by remember { mutableStateOf("") }
@@ -192,6 +206,10 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var xtreamPass by remember { mutableStateOf(prefs.getString("xtream_pass", "") ?: "") }
     var sourceStatus by remember { mutableStateOf("") }
     var updateAvailable by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var updateStatusText by remember { mutableStateOf("") }
+    val currentVersionName = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.1.0" }.getOrDefault("2.1.0")
+    }
 
     val trackSelector = remember { DefaultTrackSelector(context) }
     val loadControl = remember {
@@ -213,9 +231,20 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
             .build().apply {
                 addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
-                        // Kesilme anında otomatik yeniden bağlan
-                        prepare()
-                        playWhenReady = true
+                        if (playerRetryCount < 2) {
+                            playerRetryCount += 1
+                            prepare()
+                            playWhenReady = true
+                        } else {
+                            playerErrorMsg = "Yayın bağlanamadı (${error.errorCodeName}). Yeniden Dene veya başka kanal seçin."
+                        }
+                    }
+
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_READY) {
+                            playerRetryCount = 0
+                            playerErrorMsg = null
+                        }
                     }
                 })
                 defaultChannels.first().streamUrl?.let { url ->
@@ -254,29 +283,43 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
         }
     }
 
-    suspend fun refreshAllSources() {
+    suspend fun refreshAllSources() = coroutineScope {
+        sourceStatus = "Kaynaklar paralel yükleniyor..."
+        val m3uJobs = savedM3uUrl.lines().map { it.trim() }.filter { it.isNotBlank() }.map { m3uUrl ->
+            async {
+                withTimeoutOrNull(18_000L) {
+                    runCatching { PlaylistSources.parseM3u(PlaylistSources.fetchText(m3uUrl), "M3U") }.getOrDefault(emptyList())
+                } ?: emptyList()
+            }
+        }
+        val repoList = buildList {
+            if (savedJsonUrl.isNotBlank()) add(savedJsonUrl.trim())
+            addAll(savedRepoUrls.lines().map { it.trim() }.filter { it.isNotBlank() })
+        }
+        val repoJobs = repoList.map { repoUrl ->
+            async {
+                withTimeoutOrNull(18_000L) {
+                    runCatching { PlaylistSources.importRepoOrJson(repoUrl) }.getOrNull()
+                }
+            }
+        }
+        val xtreamJob = async {
+            if (xtreamServer.isNotBlank() && xtreamUser.isNotBlank() && xtreamPass.isNotBlank()) {
+                withTimeoutOrNull(18_000L) {
+                    runCatching { PlaylistSources.fetchXtreamLiveStreams(xtreamServer, xtreamUser, xtreamPass) }.getOrDefault(emptyList())
+                } ?: emptyList()
+            } else emptyList()
+        }
+
         val loaded = mutableListOf<StreamChannel>()
+        m3uJobs.awaitAll().forEach { loaded += it }
         val pluginsLoaded = mutableListOf<RepoPluginInfo>()
-        savedM3uUrl.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { m3uUrl ->
-            runCatching { loaded += PlaylistSources.parseM3u(PlaylistSources.fetchText(m3uUrl), "M3U") }
+        repoJobs.awaitAll().filterNotNull().forEach { res ->
+            loaded += res.channels
+            pluginsLoaded += res.plugins
         }
-        if (savedJsonUrl.isNotBlank()) {
-            runCatching {
-                val res = PlaylistSources.importRepoOrJson(savedJsonUrl)
-                loaded += res.channels
-                pluginsLoaded += res.plugins
-            }
-        }
-        savedRepoUrls.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { repoUrl ->
-            runCatching {
-                val res = PlaylistSources.importRepoOrJson(repoUrl)
-                loaded += res.channels
-                pluginsLoaded += res.plugins
-            }
-        }
-        if (xtreamServer.isNotBlank() && xtreamUser.isNotBlank() && xtreamPass.isNotBlank()) {
-            runCatching { loaded += PlaylistSources.fetchXtreamLiveStreams(xtreamServer, xtreamUser, xtreamPass) }
-        }
+        loaded += xtreamJob.await()
+
         if (pluginsLoaded.isNotEmpty()) {
             repoPlugins = pluginsLoaded.distinctBy { it.name }
         }
@@ -285,11 +328,13 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
             sourceStatus = "${customChannels.size} kanal yüklendi (${repoPlugins.size} repo eklentisi)."
         } else if (pluginsLoaded.isNotEmpty()) {
             sourceStatus = "${repoPlugins.size} .cs3 eklentisi bulundu (doğrudan akış yok)."
+        } else {
+            sourceStatus = "Kaynaklardan kanal alınamadı. Bağlantıyı kontrol edin."
         }
     }
 
     LaunchedEffect(autoUpdateEnabled, updateIntervalMin) {
-        updateAvailable = PlaylistSources.checkAppUpdate()
+        updateAvailable = PlaylistSources.checkAppUpdate(currentVersion = currentVersionName)
         if (githubAutoEnabled && githubQuery.isNotBlank()) {
             runCatching { PlaylistSources.searchGitHubAndImport(githubQuery) }.onSuccess { ghList ->
                 if (ghList.isNotEmpty()) {
@@ -298,8 +343,8 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 }
             }
         }
+        refreshAllSources()
         if (autoUpdateEnabled) {
-            refreshAllSources()
             while (true) {
                 delay(updateIntervalMin * 60_000L)
                 refreshAllSources()
@@ -315,8 +360,44 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
         }
     }
 
-    // FULLSCREEN PLAYER OVERLAY
+    var showFullscreenChannels by remember { mutableStateOf(false) }
+    var fsSearchQuery by remember { mutableStateOf("") }
+
+    fun playChannelInPlayer(ch: StreamChannel, enterFullscreenIfSetting: Boolean = false) {
+        activeChannel = ch
+        playerRetryCount = 0
+        playerErrorMsg = null
+        prefs.edit().putString("vakit_last_tv", ch.id).apply()
+        if (ch.streamUrl != null) {
+            exoPlayer.setMediaItem(MediaItem.fromUri(ch.streamUrl))
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+            if (enterFullscreenIfSetting && autoFullscreenOnPlay && !isFullscreen) {
+                toggleFullscreen(true)
+            }
+        } else {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ch.webUrl)))
+        }
+    }
+
+    BackHandler(enabled = isFullscreen) {
+        if (showFullscreenChannels) {
+            showFullscreenChannels = false
+        } else {
+            toggleFullscreen(false)
+        }
+    }
+
+    // FULLSCREEN VIP PLAYER OVERLAY (Kanalı kapatmadan canlı kanal değiştirme destekli)
     if (isFullscreen) {
+        val playableChannels = remember(allChannels) { allChannels.filter { it.streamUrl != null } }
+        val fsFiltered = remember(allChannels, fsSearchQuery) {
+            if (fsSearchQuery.isBlank()) allChannels
+            else allChannels.filter {
+                it.name.contains(fsSearchQuery, ignoreCase = true) ||
+                    it.type.contains(fsSearchQuery, ignoreCase = true)
+            }
+        }
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
             AndroidView(
                 factory = { ctx ->
@@ -339,20 +420,189 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 },
                 modifier = Modifier.fillMaxSize()
             )
+
+            // Üst Kontrol Barı (Aktif kanal + Önceki/Sonraki + Kanallar Listesi + Kalite + Çık)
             Row(
-                modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(onClick = {
-                    val nextQ = when (selectedQuality) {
-                        "Otomatik" -> "1080p Full HD"
-                        "1080p Full HD" -> "720p HD"
-                        "720p HD" -> "480p SD"
-                        else -> "Otomatik"
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    RemoteLogoImage(
+                        url = activeChannel.logoUrl,
+                        fallbackLabel = activeChannel.name,
+                        accentColor = accentColor,
+                        size = 34.dp
+                    )
+                    Column {
+                        Text(
+                            text = activeChannel.name,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${activeChannel.type} • $selectedQuality",
+                            color = accentColor,
+                            fontSize = 10.sp,
+                            maxLines = 1
+                        )
                     }
-                    applyVideoQuality(nextQ)
-                }) { Text("Kalite: $selectedQuality", fontSize = 12.sp) }
-                Button(onClick = { toggleFullscreen(false) }) { Text("Tam Ekrandan Çık", fontSize = 12.sp) }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            if (playableChannels.isNotEmpty()) {
+                                val idx = playableChannels.indexOfFirst { it.id == activeChannel.id }
+                                val prevIdx = if (idx <= 0) playableChannels.lastIndex else idx - 1
+                                playChannelInPlayer(playableChannels[prevIdx])
+                            }
+                        },
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = Color(0xFF1E293B).copy(alpha = 0.85f),
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Önceki Kanal")
+                    }
+                    FilledTonalIconButton(
+                        onClick = {
+                            if (playableChannels.isNotEmpty()) {
+                                val idx = playableChannels.indexOfFirst { it.id == activeChannel.id }
+                                val nextIdx = if (idx < 0 || idx >= playableChannels.lastIndex) 0 else idx + 1
+                                playChannelInPlayer(playableChannels[nextIdx])
+                            }
+                        },
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = Color(0xFF1E293B).copy(alpha = 0.85f),
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "Sonraki Kanal")
+                    }
+                    VipActionButton(
+                        text = if (showFullscreenChannels) "Listeyi Gizle" else "Kanallar",
+                        icon = Icons.Rounded.LiveTv,
+                        containerColor = accentColor,
+                        contentColor = Color(0xFF0B1120)
+                    ) { showFullscreenChannels = !showFullscreenChannels }
+
+                    VipActionButton(
+                        text = selectedQuality,
+                        icon = Icons.Rounded.HighQuality,
+                        containerColor = Color(0xFF1E293B).copy(alpha = 0.9f),
+                        contentColor = Color.White,
+                        borderColor = accentColor.copy(alpha = 0.6f)
+                    ) {
+                        val nextQ = when (selectedQuality) {
+                            "Otomatik" -> "1080p Full HD"
+                            "1080p Full HD" -> "720p HD"
+                            "720p HD" -> "480p SD"
+                            else -> "Otomatik"
+                        }
+                        applyVideoQuality(nextQ)
+                    }
+                    VipActionButton(
+                        text = "Küçült",
+                        icon = Icons.Rounded.FullscreenExit,
+                        containerColor = Color(0xFFDC2626),
+                        contentColor = Color.White
+                    ) {
+                        showFullscreenChannels = false
+                        toggleFullscreen(false)
+                    }
+                }
+            }
+
+            // Tam Ekran Üzerinde Açılan Canlı Kanal Seçim Çekmecesi
+            if (showFullscreenChannels) {
+                Surface(
+                    color = Color(0xFF0B1120).copy(alpha = 0.92f),
+                    border = BorderStroke(1.2.dp, accentColor.copy(alpha = 0.55f)),
+                    shape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .width(310.dp)
+                        .padding(top = 56.dp, bottom = 12.dp, end = 6.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Kanallar (${fsFiltered.size})",
+                                color = accentColor,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp
+                            )
+                            IconButton(onClick = { showFullscreenChannels = false }, modifier = Modifier.size(30.dp)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Kapat", tint = Color.White)
+                            }
+                        }
+                        OutlinedTextField(
+                            value = fsSearchQuery,
+                            onValueChange = { fsSearchQuery = it },
+                            placeholder = { Text("Kanal ara...", fontSize = 11.sp) },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp)) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                        )
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(fsFiltered) { ch ->
+                                val isActive = activeChannel.id == ch.id
+                                Card(
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (isActive) accentColor.copy(alpha = 0.22f) else Color(0xFF1E293B).copy(alpha = 0.85f)
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, if (isActive) accentColor else Color.White.copy(alpha = 0.12f)),
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        playChannelInPlayer(ch)
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        RemoteLogoImage(
+                                            url = ch.logoUrl,
+                                            fallbackLabel = ch.name,
+                                            accentColor = accentColor,
+                                            size = 36.dp
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(ch.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(ch.type, color = accentColor, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        if (isActive) {
+                                            VipBadge(text = "CANLI", bgColor = Color(0xFF16A34A))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         return
@@ -370,19 +620,48 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 .background(bgColor)
                 .padding(12.dp)
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Vakit Multimedya Platformu",
-                    color = textPrimary,
-                    fontSize = (20 * textScale).sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Button(onClick = {
+            VipHeaderBanner(
+                accentColor = accentColor,
+                cardColor = cardColor,
+                textPrimary = textPrimary,
+                channelCount = allChannels.size,
+                vpnActive = vpnTunnelEnabled || NetworkPrivacyManager.isSystemVpnActive(context),
+                dnsEnabled = dnsEnabled,
+                onRefreshClick = { scope.launch { refreshAllSources() } },
+                onExitClick = {
                     exoPlayer.stop()
                     exoPlayer.clearMediaItems()
                     exoPlayer.release()
                     onExitApp()
-                }) { Text("Çıkış", fontSize = 12.sp) }
+                }
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            updateAvailable?.let { (newVer, dlUrl) ->
+                Surface(
+                    color = accentColor.copy(alpha = 0.22f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.2.dp, accentColor),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Yeni Güncelleme Mevcut: v$newVer", color = textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Mevcut sürüm: v$currentVersionName", color = accentColor, fontSize = 11.sp)
+                        }
+                        VipActionButton(
+                            text = "İndir",
+                            icon = Icons.Rounded.Download,
+                            containerColor = accentColor,
+                            contentColor = Color(0xFF0B1120)
+                        ) {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(dlUrl)))
+                        }
+                    }
+                }
             }
             Text(
                 text = "Adıyaman • İmsak 05:55 | Gram: 6.280,71 ₺ | Hava: 6°C",
@@ -418,10 +697,54 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
 
             when (selectedTab) {
                 0 -> {
-                    // GELİŞMİŞ TV & RADYO PLAYER
-                    Text("${activeChannel.name} (${activeChannel.type}) • $selectedQuality", color = textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    // GELİŞMİŞ VIP TV & RADYO PLAYER
+                    Surface(
+                        color = cardColor,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            RemoteLogoImage(
+                                url = activeChannel.logoUrl,
+                                fallbackLabel = activeChannel.name,
+                                accentColor = accentColor,
+                                size = 40.dp
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = activeChannel.name,
+                                    color = textPrimary,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${activeChannel.type} • $selectedQuality",
+                                    color = accentColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            VipBadge(text = "CANLI", bgColor = Color(0xFFDC2626))
+                        }
+                    }
                     Spacer(modifier = Modifier.height(6.dp))
-                    Box(modifier = Modifier.fillMaxWidth().height(210.dp).background(Color.Black)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(210.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(1.5.dp, accentColor.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                            .background(Color.Black)
+                    ) {
                         AndroidView(
                             factory = { ctx ->
                                 PlayerView(ctx).apply {
@@ -439,19 +762,68 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             modifier = Modifier.fillMaxSize()
                         )
                     }
+                    if (playerErrorMsg != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Surface(
+                            color = Color(0xFF7F1D1D).copy(alpha = 0.9f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(playerErrorMsg ?: "", color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                VipActionButton(
+                                    text = "Yeniden Dene",
+                                    icon = Icons.Rounded.Refresh,
+                                    containerColor = accentColor,
+                                    contentColor = Color(0xFF0B1120)
+                                ) {
+                                    playerRetryCount = 0
+                                    playerErrorMsg = null
+                                    activeChannel.streamUrl?.let { u ->
+                                        exoPlayer.setMediaItem(MediaItem.fromUri(u))
+                                        exoPlayer.prepare()
+                                        exoPlayer.playWhenReady = true
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
-                    // Player Kontrol Çubuğu (Tam Ekran, HD Kalite, Oran, Hız, Ses)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Button(onClick = { toggleFullscreen(true) }) { Text("Tam Ekran", fontSize = 11.sp) }
-                        OutlinedButton(onClick = {
+                        VipActionButton(
+                            text = "Tam Ekran",
+                            icon = Icons.Rounded.Fullscreen,
+                            containerColor = accentColor,
+                            contentColor = Color(0xFF0B1120)
+                        ) { toggleFullscreen(true) }
+
+                        VipActionButton(
+                            text = "PiP",
+                            icon = Icons.Rounded.PictureInPictureAlt,
+                            containerColor = cardColor,
+                            contentColor = textPrimary,
+                            borderColor = accentColor.copy(alpha = 0.6f)
+                        ) {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 activity?.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
                             }
-                        }) { Text("PiP", color = textPrimary, fontSize = 11.sp) }
-                        OutlinedButton(onClick = {
+                        }
+
+                        VipActionButton(
+                            text = "Kalite: $selectedQuality",
+                            icon = Icons.Rounded.HighQuality,
+                            containerColor = cardColor,
+                            contentColor = textPrimary,
+                            borderColor = accentColor.copy(alpha = 0.6f)
+                        ) {
                             val nextQ = when (selectedQuality) {
                                 "Otomatik" -> "1080p Full HD"
                                 "1080p Full HD" -> "720p HD"
@@ -460,24 +832,43 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                 else -> "Otomatik"
                             }
                             applyVideoQuality(nextQ)
-                        }) { Text("Kalite: $selectedQuality", color = textPrimary, fontSize = 11.sp) }
-                        OutlinedButton(onClick = {
+                        }
+
+                        val lbl = listOf("Sığdır", "Doldur", "Yakınlaştır")[resizeModeIdx]
+                        VipActionButton(
+                            text = "Oran: $lbl",
+                            icon = Icons.Rounded.AspectRatio,
+                            containerColor = cardColor,
+                            contentColor = textPrimary,
+                            borderColor = accentColor.copy(alpha = 0.6f)
+                        ) {
                             resizeModeIdx = (resizeModeIdx + 1) % 3
                             prefs.edit().putInt("resize_mode", resizeModeIdx).apply()
-                        }) {
-                            val lbl = listOf("Sığdır", "Doldur", "Yakınlaştır")[resizeModeIdx]
-                            Text("Oran: $lbl", color = textPrimary, fontSize = 11.sp)
                         }
-                        OutlinedButton(onClick = {
+
+                        VipActionButton(
+                            text = "Hız: ${playbackSpeed}x",
+                            icon = Icons.Rounded.Speed,
+                            containerColor = cardColor,
+                            contentColor = textPrimary,
+                            borderColor = accentColor.copy(alpha = 0.6f)
+                        ) {
                             playbackSpeed = if (playbackSpeed == 1.0f) 1.25f else if (playbackSpeed == 1.25f) 1.5f else 1.0f
                             exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
-                        }) { Text("Hız: ${playbackSpeed}x", color = textPrimary, fontSize = 11.sp) }
-                        OutlinedButton(onClick = {
+                        }
+
+                        VipActionButton(
+                            text = if (isMuted) "Sesi Aç" else "Sessiz",
+                            icon = if (isMuted) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                            containerColor = if (isMuted) Color(0xFFDC2626) else cardColor,
+                            contentColor = Color.White,
+                            borderColor = accentColor.copy(alpha = 0.6f)
+                        ) {
                             isMuted = !isMuted
                             exoPlayer.volume = if (isMuted) 0f else 1f
-                        }) { Text(if (isMuted) "Sesi Aç" else "Sessiz", color = textPrimary, fontSize = 11.sp) }
+                        }
                     }
-                    // 5 Saatlik Canlı Geri Sarma (Timeshift)
+                    Spacer(modifier = Modifier.height(6.dp))
                     var timeshiftMin by remember { mutableStateOf(0f) }
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -485,44 +876,82 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Geri Sar (${timeshiftMin.toInt()} dk):", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        listOf(-300 to "-5 sa", -60 to "-1 sa", -15 to "-15 dk", 0 to "CANLI").forEach { (delta, lbl) ->
-                            OutlinedButton(onClick = {
-                                if (delta == 0) {
-                                    timeshiftMin = 0f
-                                    exoPlayer.seekToDefaultPosition()
-                                } else {
-                                    timeshiftMin = (timeshiftMin - delta).coerceIn(0f, 300f)
-                                    val targetPos = (exoPlayer.currentPosition + delta * 60_000L).coerceAtLeast(0L)
-                                    if (exoPlayer.isCurrentMediaItemSeekable) exoPlayer.seekTo(targetPos)
-                                }
-                            }) { Text(lbl, color = textPrimary, fontSize = 11.sp) }
+                        listOf(-300 to "-5 sa", -60 to "-1 sa", -15 to "-15 dk", 0 to "CANLI").forEach { (delta, tLbl) ->
+                            FilledTonalButton(
+                                onClick = {
+                                    if (delta == 0) {
+                                        timeshiftMin = 0f
+                                        exoPlayer.seekToDefaultPosition()
+                                    } else {
+                                        timeshiftMin = (timeshiftMin - delta).coerceIn(0f, 300f)
+                                        val targetPos = (exoPlayer.currentPosition + delta * 60_000L).coerceAtLeast(0L)
+                                        if (exoPlayer.isCurrentMediaItemSeekable) exoPlayer.seekTo(targetPos)
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp)
+                            ) { Text(tLbl, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = channelSearchQuery,
+                        onValueChange = { channelSearchQuery = it },
+                        placeholder = { Text("Kanal veya kategori ara (${allChannels.size} kanal)...", fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = accentColor) },
+                        trailingIcon = {
+                            if (channelSearchQuery.isNotBlank()) {
+                                IconButton(onClick = { channelSearchQuery = "" }) {
+                                    Icon(Icons.Rounded.Clear, contentDescription = "Temizle")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
                     val baseCats = listOf("Tümü", "Favoriler ★", "Canlı TV (HLS)", "Radyo (HLS)", "Web Radyo", "7/24 HD", "M3U", "JSON", "Xtream TV")
                     val dynamicCats = remember(allChannels) { allChannels.map { it.type }.distinct().filter { it !in baseCats }.take(25) }
                     val chCats = baseCats + dynamicCats
                     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         chCats.forEach { cat ->
                             val act = selectedChannelCat == cat
-                            FilterChip(selected = act, onClick = { selectedChannelCat = cat }, label = { Text(cat, fontSize = 11.sp) })
+                            FilterChip(selected = act, onClick = { selectedChannelCat = cat }, label = { Text(cat, fontSize = 11.sp, fontWeight = if (act) FontWeight.Bold else FontWeight.Normal) })
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
-                    val filteredChannels = allChannels.filter { ch ->
-                        when (selectedChannelCat) {
-                            "Tümü" -> true
-                            "Favoriler ★" -> favoriteIds.contains(ch.id)
-                            else -> ch.type.contains(selectedChannelCat, ignoreCase = true)
+                    val filteredChannels = remember(allChannels, selectedChannelCat, channelSearchQuery, favoriteIds) {
+                        allChannels.filter { ch ->
+                            val catOk = when (selectedChannelCat) {
+                                "Tümü" -> true
+                                "Favoriler ★" -> favoriteIds.contains(ch.id)
+                                else -> ch.type.contains(selectedChannelCat, ignoreCase = true)
+                            }
+                            val queryOk = channelSearchQuery.isBlank() ||
+                                ch.name.contains(channelSearchQuery, ignoreCase = true) ||
+                                ch.type.contains(channelSearchQuery, ignoreCase = true)
+                            catOk && queryOk
                         }
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(filteredChannels) { ch ->
                             val isFav = favoriteIds.contains(ch.id)
+                            val isActive = activeChannel.id == ch.id
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = cardColor),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(
+                                    width = if (isActive) 1.8.dp else 1.dp,
+                                    color = if (isActive) accentColor else textPrimary.copy(alpha = 0.12f)
+                                ),
+                                elevation = CardDefaults.cardElevation(defaultElevation = if (isActive) 6.dp else 2.dp),
                                 modifier = Modifier.fillMaxWidth().clickable {
                                     activeChannel = ch
+                                    playerRetryCount = 0
+                                    playerErrorMsg = null
+                                    prefs.edit().putString("vakit_last_tv", ch.id).apply()
                                     if (ch.streamUrl != null) {
                                         exoPlayer.setMediaItem(MediaItem.fromUri(ch.streamUrl))
                                         exoPlayer.prepare()
@@ -533,17 +962,51 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                     }
                                 }
                             ) {
-                                Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RemoteLogoImage(
+                                        url = ch.logoUrl,
+                                        fallbackLabel = ch.name,
+                                        accentColor = accentColor,
+                                        size = 48.dp
+                                    )
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(ch.name, color = textPrimary, fontWeight = FontWeight.Bold)
-                                        Text("${ch.type} • ${ch.subtitle}", color = accentColor, fontSize = 12.sp)
+                                        Text(
+                                            text = ch.name,
+                                            color = textPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            VipBadge(
+                                                text = ch.type.take(18),
+                                                bgColor = accentColor.copy(alpha = 0.2f),
+                                                textColor = accentColor
+                                            )
+                                            if (isActive) {
+                                                VipBadge(text = "OYNATILIYOR", bgColor = Color(0xFF16A34A))
+                                            }
+                                        }
                                     }
-                                    TextButton(onClick = {
+                                    IconButton(onClick = {
                                         val nextFav = if (isFav) favoriteIds - ch.id else favoriteIds + ch.id
                                         favoriteIds = nextFav
                                         prefs.edit().putStringSet("favorite_ids", nextFav).apply()
                                     }) {
-                                        Text(if (isFav) "★" else "☆", color = accentColor, fontSize = 20.sp)
+                                        Icon(
+                                            imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                            contentDescription = "Favori",
+                                            tint = accentColor
+                                        )
                                     }
                                 }
                             }
@@ -993,8 +1456,22 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         }
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { scope.launch { updateAvailable = PlaylistSources.checkAppUpdate() } }) {
-                                    Text("Güncellemeyi Kontrol Et", fontSize = 12.sp)
+                                VipActionButton(
+                                    text = "Güncellemeyi Kontrol Et",
+                                    icon = Icons.Rounded.SystemUpdate,
+                                    containerColor = accentColor,
+                                    contentColor = Color(0xFF0B1120)
+                                ) {
+                                    scope.launch {
+                                        updateStatusText = "Güncelleme kontrol ediliyor..."
+                                        val res = PlaylistSources.checkAppUpdate(currentVersion = currentVersionName)
+                                        updateAvailable = res
+                                        updateStatusText = if (res != null) {
+                                            "Yeni sürüm bulundu: v${res.first}"
+                                        } else {
+                                            "Uygulamanız güncel (v$currentVersionName) veya henüz GitHub Release yayınlanmamış."
+                                        }
+                                    }
                                 }
                                 OutlinedButton(onClick = {
                                     prefs.edit().clear().apply()
@@ -1005,6 +1482,9 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                 }) {
                                     Text("Ayarları Sıfırla", color = textPrimary, fontSize = 12.sp)
                                 }
+                            }
+                            if (updateStatusText.isNotBlank()) {
+                                Text(updateStatusText, color = accentColor, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
                             }
                         }
                     }
