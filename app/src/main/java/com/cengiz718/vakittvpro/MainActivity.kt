@@ -300,7 +300,13 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     val currentEpg = remember(epgProgrammes, activeChannel) { EpgDataSource.currentProgramme(epgProgrammes, activeChannel.name) }
 
     val defaultM3uUrls = PlaylistSources.DEFAULT_M3U_URLS.joinToString("\n")
-    var savedM3uUrl by remember { mutableStateOf(prefs.getString("m3u_url", defaultM3uUrls) ?: defaultM3uUrls) }
+    val backupM3uUrl = "https://raw.githubusercontent.com/ghokun/tv/main/bin/playlist.m3u"
+    var savedM3uUrl by remember {
+        mutableStateOf(
+            (prefs.getString("m3u_url", defaultM3uUrls) ?: defaultM3uUrls)
+                .let { current -> if (current.lines().any { it.trim() == backupM3uUrl }) current else "$current\n$backupM3uUrl" }
+        )
+    }
     var savedJsonUrl by remember { mutableStateOf(prefs.getString("json_url", "") ?: "") }
     val defaultRepos = PlaylistSources.DEFAULT_REPO_URLS.joinToString("\n")
     var savedRepoUrls by remember { mutableStateOf(prefs.getString("repo_urls", defaultRepos) ?: defaultRepos) }
@@ -478,7 +484,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
             prefs.edit().putString("repo_updated_at", repoUpdatedAt).apply()
         }
         if (loaded.isNotEmpty()) {
-            customChannels = loaded.distinctBy { "${it.name}_${it.streamUrl ?: it.webUrl}" }
+            customChannels = loaded.distinctBy { it.name.trim().lowercase(Locale("tr", "TR")) }
             sourceStatus = "${customChannels.size} kanal yüklendi (${repoPlugins.size} repo eklentisi)."
         } else if (pluginsLoaded.isNotEmpty()) {
             sourceStatus = "${repoPlugins.size} .cs3 eklentisi bulundu (doğrudan akış yok)."
