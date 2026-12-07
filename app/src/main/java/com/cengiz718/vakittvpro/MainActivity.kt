@@ -70,10 +70,21 @@ private fun youtubeEmbedUrl(raw: String): String {
     val uri = Uri.parse(raw)
     val videoId = uri.getQueryParameter("v")
         ?: if (uri.host?.contains("youtu.be", ignoreCase = true) == true) uri.lastPathSegment else null
-        ?: uri.pathSegments.lastOrNull()?.takeIf { uri.path?.contains("/embed/") == true }
+        ?: uri.pathSegments.lastOrNull()?.takeIf {
+            uri.path?.contains("/embed/") == true || uri.path?.contains("/shorts/") == true
+        }
     return if (!videoId.isNullOrBlank()) {
-        "https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&playsinline=1&rel=0"
-    } else raw
+        "https://m.youtube.com/watch?v=$videoId"
+    } else {
+        raw.replace("https://www.youtube.com", "https://m.youtube.com")
+            .replace("https://youtube.com", "https://m.youtube.com")
+            .replace("http://www.youtube.com", "https://m.youtube.com")
+    }
+}
+
+private fun playbackWebUrl(raw: String): String {
+    val host = Uri.parse(raw).host.orEmpty().lowercase(Locale.ROOT)
+    return if (host.contains("youtube.com") || host.contains("youtu.be")) youtubeEmbedUrl(raw) else raw
 }
 
 data class StreamChannel(
@@ -99,6 +110,19 @@ data class NewsEntry(
     val summary: String,
     val url: String
 )
+
+private fun turkishChannelCategory(channel: StreamChannel): String {
+    val text = "${channel.type} ${channel.name}".lowercase(Locale("tr", "TR"))
+    return when {
+        listOf("çocuk", "cocuk", "kids").any { text.contains(it) } -> "Çocuk"
+        listOf("radyo", "radio", " fm", "powertürk", "powerturk", "kral").any { text.contains(it) } -> "Radyo"
+        listOf("haber", "news", "cnn türk", "ntv", "habertürk", "24 tv", "bloomberg").any { text.contains(it) } -> "Haber"
+        listOf("spor", "sport", "a spor", "ht spor").any { text.contains(it) } -> "Spor"
+        listOf("belgesel", "documentary", "kültür", "culture", "trt 2", "trt türk").any { text.contains(it) } -> "Belgesel & Kültür"
+        listOf("diyanet", "kuran", "kur'an", "mekke", "medine", "haram", "nebevi", "dini").any { text.contains(it) } -> "Dini Yayınlar"
+        else -> "Ulusal TV"
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -168,10 +192,19 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var repoUpdatedAt by remember { mutableStateOf(prefs.getString("repo_updated_at", "Henüz güncellenmedi") ?: "Henüz güncellenmedi") }
     var inAppYoutubeUrl by remember { mutableStateOf<String?>(null) }
     var inAppYoutubeTitle by remember { mutableStateOf("Video") }
-    val tabs = listOf("TV & Radyo", "Film & Dizi", "Kaynak Ekle", "Vakitler", "Kıble", "Dini Bilgi", "Çocuk", "Harem Altın", "Haberler", "Hava", "Zikirmatik", "Ayarlar")
+    var inAppNewsUrl by remember { mutableStateOf<String?>(null) }
+    var inAppNewsTitle by remember { mutableStateOf("Haber") }
+    var newsEntries by remember { mutableStateOf<List<NewsEntry>>(emptyList()) }
+    var newsLoading by remember { mutableStateOf(false) }
+    var newsError by remember { mutableStateOf("") }
+    var newsUpdatedAt by remember { mutableStateOf("Henüz güncellenmedi") }
+    var superLigData by remember { mutableStateOf<SuperLigData?>(null) }
+    var superLigLoading by remember { mutableStateOf(false) }
+    var superLigError by remember { mutableStateOf("") }
+    val tabs = listOf("TV & Radyo", "Film & Dizi", "Kaynak Ekle", "Vakitler", "Kıble", "Dini Bilgi", "Çocuk", "Harem Altın", "Haberler", "Hava", "Zikirmatik", "Ayarlar", "Spor Merkezi")
     var navGroup by remember { mutableStateOf("Canlı") }
     val navGroups = listOf(
-        "Canlı" to listOf(0, 7, 8, 9),
+        "Canlı" to listOf(0, 7, 8, 9, 12),
         "İçerik" to listOf(1, 2),
         "Maneviyat" to listOf(3, 4, 5, 10),
         "Aile & Sistem" to listOf(6, 11)
@@ -205,21 +238,77 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
 
     val defaultChannels = remember {
         listOf(
-            StreamChannel("diyanet_tv", "Diyanet TV", "Canlı TV (HLS)", "https://eustr73.mediatriple.net/videoonlylive/mtkgeuihrlfwlive/uystkxrvlxl/playlist.m3u8", "https://www.diyanet.tv/ozel-yayinlar/video/canli-izle", "Resmî canlı TV akışı"),
-            StreamChannel("diyanet_radio", "Diyanet Sesli Yayın", "Radyo (HLS)", "https://eustr73.mediatriple.net/audioonlylive/mtkgeuihrlfwlive/uystkxrvlxl/playlist.m3u8", "https://diyanetkuranradyo.com/canli-dinle", "Kur'an-ı Kerim tilaveti, meal ve sohbetler"),
-            StreamChannel("kuran_radyo", "Diyanet Kur'an Radyo (88.2 FM)", "Web Radyo", null, "https://diyanetkuranradyo.com/canli-dinle", "7/24 Hatim, Meal ve Tefsir"),
-            StreamChannel("mekke_medine", "Mescid-i Haram & Mescid-i Nebevi", "7/24 HD", null, "https://makkahlive.net/tr", "Mekke (Kâbe) ve Medine canlı yayınları")
+            // Dini yayınlar
+            StreamChannel("diyanet_tv", "Diyanet TV", "Dini Yayınlar", "https://eustr73.mediatriple.net/videoonlylive/mtkgeuihrlfwlive/uystkxrvlxl/playlist.m3u8", "https://www.diyanet.tv/ozel-yayinlar/video/canli-izle", "Resmî canlı yayın akışı"),
+            StreamChannel("diyanet_radio", "Diyanet Radyo", "Radyo", "https://eustr73.mediatriple.net/audioonlylive/mtkgeuihrlfwlive/uystkxrvlxl/playlist.m3u8", "https://diyanetkuranradyo.com/canli-dinle", "Kur'an tilaveti, meal ve sohbetler"),
+            StreamChannel("kuran_radyo", "Diyanet Kur'an Radyo", "Radyo", null, "https://diyanetkuranradyo.com/canli-dinle", "Kur'an-ı Kerim, hatim ve tefsir"),
+            StreamChannel("mekke_medine", "Mekke ve Medine Canlı Yayın", "Dini Yayınlar", null, "https://makkahlive.net/tr", "Mescid-i Haram ve Mescid-i Nebevi yayınları"),
+            StreamChannel("diyanet_cocuk", "Diyanet Çocuk", "Çocuk", null, "https://www.youtube.com/@TRTDiyanetCocuk/videos", "Çocuklara yönelik dinî ve eğitici videolar"),
+
+            // Ulusal TV
+            StreamChannel("trt1", "TRT 1", "Ulusal TV", "https://tv-trt1.medya.trt.com.tr/master_720.m3u8", "https://www.trt1.com.tr/canli-izle", "TRT 1 resmî canlı yayın sayfası"),
+            StreamChannel("atv", "ATV", "Ulusal TV", null, "https://www.atv.com.tr/webtv/canli-yayin", "ATV resmî canlı yayın sayfası"),
+            StreamChannel("kanal_d", "Kanal D", "Ulusal TV", null, "https://www.kanald.com.tr/canli-yayin", "Kanal D resmî canlı yayın sayfası"),
+            StreamChannel("show_tv", "Show TV", "Ulusal TV", null, "https://www.showtv.com.tr/canli-yayin", "Show TV resmî canlı yayın sayfası"),
+            StreamChannel("star_tv", "Star TV", "Ulusal TV", null, "https://www.startv.com.tr/canli-yayin", "Star TV resmî canlı yayın sayfası"),
+            StreamChannel("now_tv", "NOW", "Ulusal TV", null, "https://www.nowtv.com.tr/canli-yayin", "NOW resmî canlı yayın sayfası"),
+            StreamChannel("tv8", "TV8", "Ulusal TV", null, "https://www.tv8.com.tr/canli-yayin", "TV8 resmî canlı yayın sayfası"),
+            StreamChannel("kanal7", "Kanal 7", "Ulusal TV", null, "https://www.kanal7.com/canli-izle", "Kanal 7 resmî canlı yayın sayfası"),
+            StreamChannel("360", "360", "Ulusal TV", null, "https://www.tv360.com.tr/", "360 resmî yayın sitesi"),
+            StreamChannel("beyaz_tv", "Beyaz TV", "Ulusal TV", null, "https://www.beyaztv.com.tr/", "Beyaz TV resmî yayın sitesi"),
+            StreamChannel("halk_tv", "Halk TV", "Ulusal TV", null, "https://halktv.com.tr/canli-yayin", "Halk TV resmî canlı yayın sayfası"),
+            StreamChannel("sozcu_tv", "Sözcü TV", "Ulusal TV", null, "https://www.sozcu.com.tr/tv", "Sözcü TV resmî yayın sayfası"),
+
+            // Haber
+            StreamChannel("trt_haber", "TRT Haber", "Haber", "https://tv-trthaber.medya.trt.com.tr/master.m3u8", "https://www.trthaber.com/canli-yayin-izle.html", "TRT Haber resmî canlı yayın sayfası"),
+            StreamChannel("a_haber", "A Haber", "Haber", null, "https://www.ahaber.com.tr/canli-yayin", "A Haber resmî canlı yayın sayfası"),
+            StreamChannel("cnn_turk", "CNN Türk", "Haber", null, "https://www.cnnturk.com/canli-yayin", "CNN Türk resmî canlı yayın sayfası"),
+            StreamChannel("ntv", "NTV", "Haber", null, "https://www.ntv.com.tr/canli-yayin", "NTV resmî canlı yayın sayfası"),
+            StreamChannel("haberturk", "Habertürk", "Haber", null, "https://www.haberturk.com/canliyayin", "Habertürk resmî canlı yayın sayfası"),
+            StreamChannel("24_tv", "24 TV", "Haber", null, "https://www.yirmidort.tv/", "24 TV resmî yayın sitesi"),
+            StreamChannel("bloomberg_ht", "Bloomberg HT", "Haber", null, "https://www.bloomberght.com/tv", "Bloomberg HT resmî yayın sayfası"),
+
+            // Spor
+            StreamChannel("trt_spor", "TRT Spor", "Spor", "https://tv-trtspor1.medya.trt.com.tr/master_720.m3u8", "https://www.trtspor.com.tr/canli-yayin", "TRT Spor resmî canlı yayın sayfası"),
+            StreamChannel("trt_spor_yildiz", "TRT Spor Yıldız", "Spor", "https://tv-trtspor2.medya.trt.com.tr/master_720.m3u8", "https://www.trtspor.com.tr/", "TRT Spor resmî yayın sitesi"),
+            StreamChannel("a_spor", "A Spor", "Spor", null, "https://www.aspor.com.tr/webtv/canli-yayin", "A Spor resmî canlı yayın sayfası"),
+            StreamChannel("ht_spor", "HT Spor", "Spor", null, "https://www.htspor.com/canliyayin", "HT Spor resmî canlı yayın sayfası"),
+
+            // Belgesel ve kültür
+            StreamChannel("trt_belgesel", "TRT Belgesel", "Belgesel & Kültür", "https://tv-trtbelgesel.medya.trt.com.tr/master_720.m3u8", "https://www.trtbelgesel.com.tr/canli-izle", "TRT Belgesel resmî canlı yayın sayfası"),
+            StreamChannel("trt2", "TRT 2", "Belgesel & Kültür", "https://tv-trt2.medya.trt.com.tr/master_720.m3u8", "https://www.trt2.com.tr/canli-izle", "Sanat, kültür ve belgesel yayınları"),
+            StreamChannel("trt_turk", "TRT Türk", "Belgesel & Kültür", "https://tv-trtturk.medya.trt.com.tr/master.m3u8", "https://www.trtturk.com.tr/", "TRT Türk resmî yayın sitesi"),
+
+            // Türkçe radyo
+            StreamChannel("trt_radyo1", "TRT Radyo 1", "Radyo", "https://radio-trtradyo1.live.trt.com.tr/master.m3u8", "https://www.trtdinle.com/radyolar", "Haber, kültür, eğitim ve spor"),
+            StreamChannel("trt_fm", "TRT FM", "Radyo", "https://radio-trtfm.live.trt.com.tr/master.m3u8", "https://www.trtdinle.com/radyolar", "Türkçe pop ve güncel müzik"),
+            StreamChannel("trt_turku", "TRT Türkü", "Radyo", "https://radio-trtturku.live.trt.com.tr/master.m3u8", "https://www.trtdinle.com/radyolar", "Türk halk müziği ve türküler"),
+            StreamChannel("trt_nagme", "TRT Nağme", "Radyo", "https://radio-trtnagme.live.trt.com.tr/master.m3u8", "https://www.trtdinle.com/radyolar", "Türk sanat müziği"),
+            StreamChannel("trt_radyo_haber", "TRT Radyo Haber", "Radyo", "https://radio-trtradyohaber.live.trt.com.tr/master.m3u8", "https://www.trtdinle.com/radyolar", "Türkiye ve dünyadan haberler"),
+            StreamChannel("kral_fm", "Kral FM", "Radyo", null, "https://www.kralmuzik.com.tr/kral-fm/canli-dinle", "Türkçe müzik ve arabesk"),
+            StreamChannel("powerturk", "PowerTürk", "Radyo", null, "https://www.powerapp.com.tr/powerturk", "Türkçe pop"),
+            StreamChannel("super_fm", "Süper FM", "Radyo", null, "https://www.superfm.com.tr/canli-dinle", "Türkçe pop"),
+            StreamChannel("alem_fm", "Alem FM", "Radyo", null, "https://www.alemfm.com.tr/canli-dinle", "Türkçe pop ve eğlence"),
+            StreamChannel("radyo7", "Radyo 7", "Radyo", null, "https://www.radyo7.com.tr/canli-dinle", "Türkçe müzik ve sohbet"),
+            StreamChannel("joyturk", "JoyTürk", "Radyo", null, "https://www.joyturk.com/", "Türkçe pop ve slow"),
+            StreamChannel("slowturk", "SlowTürk", "Radyo", null, "https://www.slowturk.com.tr/", "Türkçe slow müzik"),
+            StreamChannel("number_one_turk", "Number One Türk", "Radyo", null, "https://www.numberone.com.tr/", "Türkçe hit müzik"),
+            StreamChannel("radyo_d", "Radyo D", "Radyo", null, "https://www.radyod.com.tr/", "Türkçe pop müzik")
         )
     }
 
     var customChannels by remember { mutableStateOf<List<StreamChannel>>(emptyList()) }
-    val allChannels = remember(defaultChannels, customChannels) { defaultChannels + customChannels }
+    val allChannels = remember(defaultChannels, customChannels) {
+        (defaultChannels + customChannels)
+            .map { it.copy(type = turkishChannelCategory(it)) }
+            .distinctBy { "${it.id}_${it.streamUrl ?: it.webUrl}" }
+    }
     val lastChId = prefs.getString("vakit_last_tv", "diyanet_tv")
     var activeChannel by remember { mutableStateOf(defaultChannels.find { it.id == lastChId } ?: defaultChannels.first()) }
     val currentEpg = remember(epgProgrammes, activeChannel) { EpgDataSource.currentProgramme(epgProgrammes, activeChannel.name) }
 
     val defaultM3uUrls = PlaylistSources.DEFAULT_M3U_URLS.joinToString("\n")
-    var savedM3uUrl by remember { mutableStateOf(prefs.getString("m3u_url", defaultM3uUrls) ?: defaultM3uUrls) }
+    var savedM3uUrl by remember { mutableStateOf(defaultM3uUrls) }
     var savedJsonUrl by remember { mutableStateOf(prefs.getString("json_url", "") ?: "") }
     val defaultRepos = PlaylistSources.DEFAULT_REPO_URLS.joinToString("\n")
     var savedRepoUrls by remember { mutableStateOf(prefs.getString("repo_urls", defaultRepos) ?: defaultRepos) }
@@ -246,7 +335,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var updateAvailable by remember { mutableStateOf<Pair<String, String>?>(null) }
     var updateStatusText by remember { mutableStateOf("") }
     val currentVersionName = remember {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.3.0" }.getOrDefault("2.3.0")
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.4.0" }.getOrDefault("2.4.0")
     }
 
     val trackSelector = remember { DefaultTrackSelector(context) }
@@ -335,6 +424,19 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
         }
     }
 
+    suspend fun refreshNews() {
+        newsLoading = true
+        newsError = ""
+        runCatching { NewsDataSource.fetchLatest() }
+            .onSuccess { entries ->
+                newsEntries = entries
+                newsUpdatedAt = nowTimestamp()
+                if (entries.isEmpty()) newsError = "Haber kaynaklarına şu anda ulaşılamıyor. Yeniden deneyin."
+            }
+            .onFailure { newsError = "Haberler yüklenemedi. İnternet bağlantınızı kontrol edip yeniden deneyin." }
+        newsLoading = false
+    }
+
     suspend fun refreshAllSources() = coroutineScope {
         sourceStatus = "Kaynaklar paralel yükleniyor..."
         if (epgUrl.isNotBlank()) {
@@ -344,7 +446,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
         val m3uJobs = savedM3uUrl.lines().map { it.trim() }.filter { it.isNotBlank() }.map { m3uUrl ->
             async {
                 withTimeoutOrNull(18_000L) {
-                    runCatching { PlaylistSources.parseM3u(PlaylistSources.fetchText(m3uUrl), "M3U") }.getOrDefault(emptyList())
+                    runCatching { PlaylistSources.parseM3u(PlaylistSources.fetchText(m3uUrl), "M3U", turkishOnly = true) }.getOrDefault(emptyList())
                 } ?: emptyList()
             }
         }
@@ -384,7 +486,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
             prefs.edit().putString("repo_updated_at", repoUpdatedAt).apply()
         }
         if (loaded.isNotEmpty()) {
-            customChannels = loaded.distinctBy { "${it.name}_${it.streamUrl ?: it.webUrl}" }
+            customChannels = loaded.distinctBy { it.name.trim().lowercase(Locale("tr", "TR")) }
             sourceStatus = "${customChannels.size} kanal yüklendi (${repoPlugins.size} repo eklentisi)."
         } else if (pluginsLoaded.isNotEmpty()) {
             sourceStatus = "${repoPlugins.size} .cs3 eklentisi bulundu (doğrudan akış yok)."
@@ -394,6 +496,14 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     }
 
     LaunchedEffect(selectedTab) {
+        if (selectedTab == 12 && superLigData == null && !superLigLoading) {
+            superLigLoading = true
+            superLigError = ""
+            runCatching { SuperLigDataSource.fetch() }
+                .onSuccess { superLigData = it }
+                .onFailure { superLigError = it.message ?: "Süper Lig verileri alınamadı." }
+            superLigLoading = false
+        }
         if (selectedTab == 9) {
             weatherLoading = true
             weatherError = ""
@@ -484,12 +594,19 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 toggleFullscreen(true)
             }
         } else {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ch.webUrl)))
+            exoPlayer.pause()
+            inAppYoutubeTitle = ch.name
+            inAppYoutubeUrl = ch.webUrl
         }
     }
 
-    BackHandler(enabled = inAppYoutubeUrl != null) {
-        inAppYoutubeUrl = null
+    BackHandler(enabled = inAppYoutubeUrl != null || inAppNewsUrl != null) {
+        if (inAppYoutubeUrl != null) inAppYoutubeUrl = null
+        else inAppNewsUrl = null
+    }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == 8 && newsEntries.isEmpty() && !newsLoading) refreshNews()
     }
 
     BackHandler(enabled = isFullscreen) {
@@ -843,10 +960,40 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             when (selectedTab) {
                 0 -> {
+                    if (inAppYoutubeUrl != null) {
+                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(inAppYoutubeTitle, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { inAppYoutubeUrl = null }) { Text("Kanal listesine dön") }
+                            }
+                            AndroidView(
+                                factory = { ctx ->
+                                    android.webkit.WebView(ctx).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.mediaPlaybackRequiresUserGesture = false
+                                        settings.loadsImagesAutomatically = true
+                                        settings.setSupportMultipleWindows(false)
+                                        settings.javaScriptCanOpenWindowsAutomatically = false
+                                        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                        webViewClient = object : android.webkit.WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                                                val scheme = request?.url?.scheme
+                                                return scheme != "http" && scheme != "https"
+                                            }
+                                        }
+                                        webChromeClient = android.webkit.WebChromeClient()
+                                        loadUrl(playbackWebUrl(inAppYoutubeUrl!!))
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().weight(1f)
+                            )
+                        }
+                    } else {
                     // GELİŞMİŞ VIP TV & RADYO PLAYER
                     Surface(
                         color = cardColor,
@@ -895,7 +1042,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(210.dp)
+                            .height(if (context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) 300.dp else 220.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .border(1.5.dp, accentColor.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
                             .background(Color.Black)
@@ -916,6 +1063,17 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             },
                             modifier = Modifier.fillMaxSize()
                         )
+                        if (activeChannel.type == "Radyo") {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Radio, contentDescription = null, tint = accentColor, modifier = Modifier.size(54.dp))
+                                Text("CANLI RADYO", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                                Text(activeChannel.name, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                            }
+                        }
                     }
                     if (playerErrorMsg != null) {
                         Spacer(modifier = Modifier.height(6.dp))
@@ -1050,6 +1208,33 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
+                if (selectedTab == 0) {
+                    Text("Hızlı Kanal Seçimi", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        allChannels.take(30).forEach { ch ->
+                            val active = activeChannel.id == ch.id
+                            Surface(
+                                color = if (active) accentColor else cardColor,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, if (active) accentColor else accentColor.copy(alpha = 0.35f)),
+                                modifier = Modifier.heightIn(min = 48.dp).clickable { playChannelInPlayer(ch) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Rounded.PlayCircle, contentDescription = null, tint = if (active) Color.White else accentColor, modifier = Modifier.size(18.dp))
+                                    Text(ch.name, color = if (active) Color.White else textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+                    Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = channelSearchQuery,
                         onValueChange = { channelSearchQuery = it },
@@ -1067,9 +1252,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    val baseCats = listOf("Tümü", "Favoriler ★", "Canlı TV (HLS)", "Radyo (HLS)", "Web Radyo", "7/24 HD", "M3U", "JSON", "Xtream TV")
-                    val dynamicCats = remember(allChannels) { allChannels.map { it.type }.distinct().filter { it !in baseCats }.take(25) }
-                    val chCats = baseCats + dynamicCats
+                    val chCats = listOf("Tümü", "Favoriler ★", "Ulusal TV", "Haber", "Spor", "Belgesel & Kültür", "Dini Yayınlar", "Radyo", "Çocuk")
                     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         chCats.forEach { cat ->
                             val act = selectedChannelCat == cat
@@ -1082,7 +1265,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             val catOk = when (selectedChannelCat) {
                                 "Tümü" -> true
                                 "Favoriler ★" -> favoriteIds.contains(ch.id)
-                                else -> ch.type.contains(selectedChannelCat, ignoreCase = true)
+                                else -> ch.type == selectedChannelCat
                             }
                             val queryOk = channelSearchQuery.isBlank() ||
                                 ch.name.contains(channelSearchQuery, ignoreCase = true) ||
@@ -1090,7 +1273,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             catOk && queryOk
                         }
                     }
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(filteredChannels) { ch ->
                             val isFav = favoriteIds.contains(ch.id)
                             val isActive = activeChannel.id == ch.id
@@ -1113,7 +1296,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                         exoPlayer.playWhenReady = true
                                         if (autoFullscreenOnPlay) toggleFullscreen(true)
                                     } else {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ch.webUrl)))
+                                        playChannelInPlayer(ch, enterFullscreenIfSetting = true)
                                     }
                                 }
                             ) {
@@ -1167,6 +1350,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             }
                         }
                     }
+                    }
                 }
                 1 -> {
                     if (inAppYoutubeUrl != null) {
@@ -1183,9 +1367,19 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                         settings.mediaPlaybackRequiresUserGesture = false
                                         settings.loadsImagesAutomatically = true
                                         settings.setSupportMultipleWindows(false)
-                                        webViewClient = android.webkit.WebViewClient()
+                                        settings.javaScriptCanOpenWindowsAutomatically = false
+                                        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                        webViewClient = object : android.webkit.WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(
+                                                view: android.webkit.WebView?,
+                                                request: android.webkit.WebResourceRequest?
+                                            ): Boolean {
+                                                val scheme = request?.url?.scheme
+                                                return scheme != "http" && scheme != "https"
+                                            }
+                                        }
                                         webChromeClient = android.webkit.WebChromeClient()
-                                        loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
+                                        loadUrl(playbackWebUrl(inAppYoutubeUrl!!))
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth().weight(1f)
@@ -1340,9 +1534,19 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                         settings.mediaPlaybackRequiresUserGesture = false
                                         settings.loadsImagesAutomatically = true
                                         settings.setSupportMultipleWindows(false)
-                                        webViewClient = android.webkit.WebViewClient()
+                                        settings.javaScriptCanOpenWindowsAutomatically = false
+                                        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                        webViewClient = object : android.webkit.WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(
+                                                view: android.webkit.WebView?,
+                                                request: android.webkit.WebResourceRequest?
+                                            ): Boolean {
+                                                val scheme = request?.url?.scheme
+                                                return scheme != "http" && scheme != "https"
+                                            }
+                                        }
                                         webChromeClient = android.webkit.WebChromeClient()
-                                        loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
+                                        loadUrl(playbackWebUrl(inAppYoutubeUrl!!))
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth().weight(1f)
@@ -1470,9 +1674,19 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                         settings.mediaPlaybackRequiresUserGesture = false
                                         settings.loadsImagesAutomatically = true
                                         settings.setSupportMultipleWindows(false)
-                                        webViewClient = android.webkit.WebViewClient()
+                                        settings.javaScriptCanOpenWindowsAutomatically = false
+                                        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                        webViewClient = object : android.webkit.WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(
+                                                view: android.webkit.WebView?,
+                                                request: android.webkit.WebResourceRequest?
+                                            ): Boolean {
+                                                val scheme = request?.url?.scheme
+                                                return scheme != "http" && scheme != "https"
+                                            }
+                                        }
                                         webChromeClient = android.webkit.WebChromeClient()
-                                        loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
+                                        loadUrl(playbackWebUrl(inAppYoutubeUrl!!))
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth().weight(1f)
@@ -1484,23 +1698,38 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     val kidsVideos = remember {
                         listOf(
                             KidsVideo("Resmî Kanal", "TRT Diyanet Çocuk — Tüm Videolar", "Değerler eğitimi, çizgi filmler ve eğlenceli bilgiler.", "https://www.youtube.com/@TRTDiyanetCocuk/videos"),
-                            KidsVideo("Çizgi Film", "Temelden Öğreniyorum — Besmele", "Eymen ve Asya, Peygamber Efendimiz'in sünnetlerini öğreniyor.", "https://www.youtube.com/watch?v=W8XSzixXGjM"),
-                            KidsVideo("Çizgi Film", "Yıldızlar Gibi — İyiler Cemiyeti", "İyilik ve yardımlaşmayı anlatan TRT Diyanet Çocuk çizgi filmi.", "https://www.youtube.com/watch?v=FCyR9gYxQ4k"),
-                            KidsVideo("Çizgi Film", "Değerler Takımı — Sorumluluk", "Diyanet Çocuk'tan sorumluluk bilincini aşılayan çizgi film.", "https://www.youtube.com/watch?v=QZ20g0_q-Fg"),
-                            KidsVideo("Çizgi Film & Oyun", "TRT Çocuk Resmî Video Merkezi", "Rafadan Tayfa, Akıllı Tavşan Momo, İbi, Aslan ve Niloya.", "https://www.trtcocuk.net.tr/video")
+                            KidsVideo("Resmî Kanal", "TRT Çocuk — Çizgi Filmler", "Rafadan Tayfa, Akıllı Tavşan Momo, İbi ve çocuk programları.", "https://www.youtube.com/@TRTCocuk/videos"),
+                            KidsVideo("Resmî Kanal", "Diyanet TV — Çocuk ve Aile", "Çocuklara ve ailelere yönelik dinî içerikler, sohbetler ve eğitim.", "https://www.youtube.com/@diyanetv/videos"),
+                            KidsVideo("Resmî Kanal", "TRT EBA — Eğitim Videoları", "Okul dersleri, temel beceriler ve eğitici yayınlar.", "https://www.youtube.com/@TRTEBA/videos"),
+                            KidsVideo("Çizgi Film", "Temelden Öğreniyorum — Besmele", "Besmele ve günlük hayatta güzel davranışlar.", "https://www.youtube.com/watch?v=W8XSzixXGjM"),
+                            KidsVideo("Çizgi Film", "Yıldızlar Gibi — İyiler Cemiyeti", "İyilik, paylaşma ve yardımlaşma.", "https://www.youtube.com/watch?v=FCyR9gYxQ4k"),
+                            KidsVideo("Çizgi Film", "Değerler Takımı — Sorumluluk", "Sorumluluk alma ve sözünde durma.", "https://www.youtube.com/watch?v=QZ20g0_q-Fg"),
+                            KidsVideo("Öğrenme", "Diyanet Çocuk — Peygamberimizi Tanıyalım", "Peygamberimizin örnek ahlakı ve günlük hayattan güzel davranışlar.", "https://www.youtube.com/@TRTDiyanetCocuk/videos"),
+                            KidsVideo("Öğrenme", "TRT Çocuk — Bilim ve Keşif", "Merak, doğa, bilim ve keşif içerikleri.", "https://www.youtube.com/@TRTCocuk/videos")
                         )
                     }
                     val quiz = remember {
                         listOf(
                             QuizQ("İslam'ın şartı kaçtır?", listOf("3", "5", "6"), 1),
+                            QuizQ("İmanın şartı kaçtır?", listOf("4", "5", "6"), 2),
                             QuizQ("İlk insan ve ilk peygamber kimdir?", listOf("Hz. Âdem (a.s.)", "Hz. Nuh (a.s.)", "Hz. İbrahim (a.s.)"), 0),
-                            QuizQ("Kâbe hangi şehirdedir?", listOf("Medine", "Kudüs", "Mekke"), 2)
+                            QuizQ("Kâbe hangi şehirdedir?", listOf("Medine", "Kudüs", "Mekke"), 2),
+                            QuizQ("Müslümanların kutsal kitabı hangisidir?", listOf("Tevrat", "Kur'an-ı Kerim", "İncil"), 1),
+                            QuizQ("Günde kaç vakit namaz vardır?", listOf("3", "4", "5"), 2),
+                            QuizQ("Ramazan ayında hangi ibadet yapılır?", listOf("Oruç", "Hac", "Kurban"), 0),
+                            QuizQ("Paylaşmak ve yardım etmek hangi güzel davranıştır?", listOf("Cimrilik", "Cömertlik", "Kibir"), 1),
+                            QuizQ("Hz. Nuh'un gemisi hangi kıssada anlatılır?", listOf("Tufan", "Hicret", "Bedir"), 0),
+                            QuizQ("Selamlaşırken ne söyleriz?", listOf("Günaydın", "Selamün aleyküm", "Hoşça kal"), 1)
                         )
                     }
                     var qIdx by remember { mutableStateOf(0) }
                     var score by remember { mutableStateOf(0) }
                     var feedback by remember { mutableStateOf("") }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item {
+                            Text("Çocuk Dünyası • Güvenli içerik seçkisi", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Videolar uygulama içindeki oynatıcıda açılır. YouTube kanal ve video erişimi internet bağlantısına bağlıdır.", color = textPrimary.copy(alpha = 0.8f), fontSize = 11.sp)
+                        }
                         items(kidsVideos) { v ->
                             Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth().clickable {
                                 if (v.url.contains("youtube.com") || v.url.contains("youtu.be")) {
@@ -1575,19 +1804,79 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     }
                 }
                 8 -> {
-                    AndroidView(
-                        factory = { ctx ->
-                            android.webkit.WebView(ctx).apply {
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.loadsImagesAutomatically = true
-                                webViewClient = android.webkit.WebViewClient()
-                                webChromeClient = android.webkit.WebChromeClient()
-                                loadUrl("https://www.trthaber.com/son-dakika-haberleri")
+                    if (inAppNewsUrl != null) {
+                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(inAppNewsTitle, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { inAppNewsUrl = null }) { Text("Haber listesine dön") }
                             }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                            AndroidView(
+                                factory = { ctx ->
+                                    android.webkit.WebView(ctx).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.loadsImagesAutomatically = true
+                                        settings.setSupportMultipleWindows(false)
+                                        webViewClient = object : android.webkit.WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(
+                                                view: android.webkit.WebView?,
+                                                request: android.webkit.WebResourceRequest?
+                                            ): Boolean {
+                                                val scheme = request?.url?.scheme
+                                                return scheme != "http" && scheme != "https"
+                                            }
+                                        }
+                                        webChromeClient = android.webkit.WebChromeClient()
+                                        loadUrl(inAppNewsUrl!!)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().weight(1f)
+                            )
+                        }
+                    } else {
+                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Güncel Haberler • Çoklu Kaynak", color = accentColor, fontWeight = FontWeight.Bold)
+                                    Text("Son güncelleme: $newsUpdatedAt", color = textPrimary, fontSize = 11.sp)
+                                }
+                                IconButton(onClick = { scope.launch { refreshNews() } }) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = "Haberleri yenile", tint = accentColor)
+                                }
+                            }
+                            if (newsLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            if (newsError.isNotBlank()) Text(newsError, color = Color(0xFFFCA5A5), fontSize = 12.sp)
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(newsEntries) { entry ->
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = cardColor),
+                                        modifier = Modifier.fillMaxWidth().clickable {
+                                            inAppNewsTitle = entry.title
+                                            inAppNewsUrl = entry.url
+                                        }
+                                    ) {
+                                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(entry.source, color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                Text(entry.time, color = textPrimary.copy(alpha = 0.65f), fontSize = 10.sp)
+                                            }
+                                            Text(entry.title, color = textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                            if (entry.summary.isNotBlank()) Text(entry.summary, color = textPrimary.copy(alpha = 0.82f), fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                            Text("Haberi uygulama içinde oku  ›", color = accentColor, fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 9 -> {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1641,6 +1930,27 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             OutlinedButton(onClick = { count = 0; prefs.edit().putInt("zikir_count", 0).apply() }) { Text("Sıfırla", color = textPrimary) }
                         }
                     }
+                }
+                12 -> {
+                    SuperLigScreen(
+                        data = superLigData,
+                        loading = superLigLoading,
+                        error = superLigError,
+                        backgroundColor = bgColor,
+                        cardColor = cardColor,
+                        textColor = textPrimary,
+                        accentColor = accentColor,
+                        onRefresh = {
+                            scope.launch {
+                                superLigLoading = true
+                                superLigError = ""
+                                runCatching { SuperLigDataSource.fetch() }
+                                    .onSuccess { superLigData = it }
+                                    .onFailure { superLigError = it.message ?: "Süper Lig verileri alınamadı." }
+                                superLigLoading = false
+                            }
+                        }
+                    )
                 }
                 11 -> {
                     // KAPSAMLI AYARLAR MODÜLÜ

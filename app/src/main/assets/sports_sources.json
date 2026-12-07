@@ -1,0 +1,26 @@
+{
+  "app_config": {
+    "version": "1.0.0",
+    "last_updated": "2026-12-07",
+    "language": "tr",
+    "content_policy": "Turkce arayuz; yabanci yayin ve katalog kaynaklari varsayilan olarak eklenmez"
+  },
+  "spor": {
+    "veri_ve_fikstur_kaynaklari": [
+      {
+        "ad": "Süper Lig Puan Durumu, Fikstür, Kulüpler ve Gol Krallığı",
+        "format": "json",
+        "raw_url": "https://raw.githubusercontent.com/slaweally/superlig-api/main/tff_superlig_data.json",
+        "repository_url": "https://github.com/slaweally/superlig-api",
+        "durum": "arsivlenmis_kaynak",
+        "not": "Kaynak deposu arşivlenmiş; uygulama veri tarihini kontrol eder ve 7 günden eski veriyi güncelmiş gibi göstermez."
+      }
+    ],
+    "canli_yayin_akislari": []
+  },
+  "film_ve_dizi": {
+    "canli_sinema_akislari": [],
+    "katalog_ve_metadata_setleri": [],
+    "icerik_filtresi": "Yalnızca Türkçe ses veya Türkçe içerik bilgisi doğrulanabilen kaynaklar"
+  }
+}

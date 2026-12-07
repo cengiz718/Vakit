@@ -36,11 +36,27 @@ object PlaylistSources {
         DEFAULT_RIPPLAY_REPO_URL
     )
 
+    // Türkçe yayınlar için tek ana liste; yabancı kaynaklar varsayılan listeye eklenmez.
     val DEFAULT_M3U_URLS = listOf(
-        "https://gist.githubusercontent.com/zek/209bcd5888473014d4cc5d82390e7d56/raw",
-        "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_turkey.m3u8",
-        "https://raw.githubusercontent.com/mahirziyaokan/turkce-iptv/master/tr-00.m3u"
+        "https://gist.githubusercontent.com/zek/209bcd5888473014d4cc5d82390e7d56/raw"
     )
+
+    private val TURKISH_CHANNEL_PREFIXES = listOf(
+        "24 tv", "360 tv", "a2tv", "a haber", "a spor", "akit tv", "atv",
+        "beyaz tv", "bizimev tv", "bloomberg ht", "cnbc-e", "flash tv", "gzt",
+        "habertürk", "haberturk", "halk tv", "htspor", "ht spor", "kanal 7",
+        "kanal d", "kral pop tv", "minika cocuk", "minika çocuk", "minika go",
+        "now tv", "now", "ntv", "number 1 türk", "number1 türk", "star tv",
+        "tbmm tv", "tele 1", "tele1", "teve2", "trt 1", "trt belgesel",
+        "trt çocuk", "trt diyanet çocuk", "trt eba", "trt haber", "trt müzik",
+        "trt muzik", "trt spor", "trt spor yıldız", "trt türk", "tv4",
+        "tv 8", "tv8", "tv 100", "tv100", "tvnet", "ülke tv", "ulke tv"
+    )
+
+    private fun isTurkishChannel(title: String): Boolean {
+        val normalized = title.substringBefore(" (").trim().lowercase()
+        return TURKISH_CHANNEL_PREFIXES.any { normalized == it || normalized.startsWith("$it ") }
+    }
 
     suspend fun fetchText(urlStr: String): String = withContext(Dispatchers.IO) {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
@@ -52,7 +68,7 @@ object PlaylistSources {
         conn.inputStream.bufferedReader().use { it.readText() }
     }
 
-    fun parseM3u(content: String, sourceLabel: String = "M3U"): List<StreamChannel> {
+    fun parseM3u(content: String, sourceLabel: String = "M3U", turkishOnly: Boolean = false): List<StreamChannel> {
         val list = mutableListOf<StreamChannel>()
         val lines = content.lines()
         var currentTitle: String? = null
@@ -75,6 +91,11 @@ object PlaylistSources {
                 }
             } else if (!line.startsWith("#") && (line.startsWith("http://") || line.startsWith("https://"))) {
                 val title = currentTitle ?: "Yayın ${list.size + 1}"
+                if (turkishOnly && !isTurkishChannel(title)) {
+                    currentTitle = null
+                    currentLogo = null
+                    continue
+                }
                 list.add(
                     StreamChannel(
                         id = "m3u_${list.size}_${title.hashCode()}",
