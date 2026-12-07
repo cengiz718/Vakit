@@ -193,10 +193,13 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var newsLoading by remember { mutableStateOf(false) }
     var newsError by remember { mutableStateOf("") }
     var newsUpdatedAt by remember { mutableStateOf("Henüz güncellenmedi") }
-    val tabs = listOf("TV & Radyo", "Film & Dizi", "Kaynak Ekle", "Vakitler", "Kıble", "Dini Bilgi", "Çocuk", "Harem Altın", "Haberler", "Hava", "Zikirmatik", "Ayarlar")
+    var superLigData by remember { mutableStateOf<SuperLigData?>(null) }
+    var superLigLoading by remember { mutableStateOf(false) }
+    var superLigError by remember { mutableStateOf("") }
+    val tabs = listOf("TV & Radyo", "Film & Dizi", "Kaynak Ekle", "Vakitler", "Kıble", "Dini Bilgi", "Çocuk", "Harem Altın", "Haberler", "Hava", "Zikirmatik", "Ayarlar", "Spor Merkezi")
     var navGroup by remember { mutableStateOf("Canlı") }
     val navGroups = listOf(
-        "Canlı" to listOf(0, 7, 8, 9),
+        "Canlı" to listOf(0, 7, 8, 9, 12),
         "İçerik" to listOf(1, 2),
         "Maneviyat" to listOf(3, 4, 5, 10),
         "Aile & Sistem" to listOf(6, 11)
@@ -488,6 +491,14 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     }
 
     LaunchedEffect(selectedTab) {
+        if (selectedTab == 12 && superLigData == null && !superLigLoading) {
+            superLigLoading = true
+            superLigError = ""
+            runCatching { SuperLigDataSource.fetch() }
+                .onSuccess { superLigData = it }
+                .onFailure { superLigError = it.message ?: "Süper Lig verileri alınamadı." }
+            superLigLoading = false
+        }
         if (selectedTab == 9) {
             weatherLoading = true
             weatherError = ""
@@ -1902,6 +1913,27 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             OutlinedButton(onClick = { count = 0; prefs.edit().putInt("zikir_count", 0).apply() }) { Text("Sıfırla", color = textPrimary) }
                         }
                     }
+                }
+                12 -> {
+                    SuperLigScreen(
+                        data = superLigData,
+                        loading = superLigLoading,
+                        error = superLigError,
+                        backgroundColor = bgColor,
+                        cardColor = cardColor,
+                        textColor = textPrimary,
+                        accentColor = accentColor,
+                        onRefresh = {
+                            scope.launch {
+                                superLigLoading = true
+                                superLigError = ""
+                                runCatching { SuperLigDataSource.fetch() }
+                                    .onSuccess { superLigData = it }
+                                    .onFailure { superLigError = it.message ?: "Süper Lig verileri alınamadı." }
+                                superLigLoading = false
+                            }
+                        }
+                    )
                 }
                 11 -> {
                     // KAPSAMLI AYARLAR MODÜLÜ
