@@ -365,6 +365,10 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
         }
     }
 
+    LaunchedEffect(kidsLockEnabled, selectedTab) {
+        if (kidsLockEnabled && (selectedTab == 2 || selectedTab == 11)) selectedTab = 6
+    }
+
     LaunchedEffect("load_prayer_times") {
         runCatching {
             val (lat, lon) = AdhanReminderManager.getDeviceCoordsOrDefault(context)
@@ -749,7 +753,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 tabs.forEachIndexed { index, title ->
-                    if (kidsLockEnabled && (index == 1 || index == 9)) return@forEachIndexed
+                    if (kidsLockEnabled && (index == 2 || index == 11)) return@forEachIndexed
                     val active = selectedTab == index
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -1408,15 +1412,15 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     }
                 }
                 10 -> {
-                    var count by remember { mutableStateOf(0) }
+                    var count by remember { mutableStateOf(prefs.getInt("zikir_count", 0)) }
                     Column(modifier = Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Sübhanallah (Hedef: 33)", color = accentColor, fontSize = 16.sp)
                         Spacer(modifier = Modifier.height(12.dp))
                         Text("$count", color = textPrimary, fontSize = 56.sp, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(20.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(onClick = { count = (count + 1) % 34 }) { Text("Zikir Çek (+1)") }
-                            OutlinedButton(onClick = { count = 0 }) { Text("Sıfırla", color = textPrimary) }
+                            Button(onClick = { count = (count + 1) % 34; prefs.edit().putInt("zikir_count", count).apply() }) { Text("Zikir Çek (+1)") }
+                            OutlinedButton(onClick = { count = 0; prefs.edit().putInt("zikir_count", 0).apply() }) { Text("Sıfırla", color = textPrimary) }
                         }
                     }
                 }
