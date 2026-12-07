@@ -35,11 +35,13 @@ object NetworkPrivacyManager {
     }
 
     fun openPrivateDnsSettings(context: Context) {
+        val flags = Intent.FLAG_ACTIVITY_NEW_TASK
         runCatching {
-            context.startActivity(
-                Intent(Settings.ACTION_WIRELESS_SETTINGS)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            context.startActivity(Intent("android.settings.PRIVATE_DNS_SETTINGS").addFlags(flags))
+        }.onFailure {
+            runCatching {
+                context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS).addFlags(flags))
+            }
         }
     }
 }
