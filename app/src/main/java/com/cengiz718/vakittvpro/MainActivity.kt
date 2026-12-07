@@ -1222,11 +1222,43 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             KnowledgeCard("Sahabiler", "Hulefâ-i Râşidîn, Hz. Hatice & Hz. Bilâl", "Hz. Ebubekir, Hz. Ömer, Hz. Osman, Hz. Ali, Hz. Hatice ve Hz. Bilâl-i Habeşî'nin örnek hayatları."),
                             KnowledgeCard("Kur'an Merkezi", "Fâtiha, Yâsîn, İnşirah, Asr & İhlâs (Arapça + Meal)", "Bilin ki kalpler ancak Allah'ı anmakla huzur bulur (Ra'd, 28). Sesli Kur'an ve kaldığın yerden devam desteği."),
                             KnowledgeCard("Kandil Takvimi", "2026–2027 Diyanet Dini Günler", "10 Aralık 2026 Üç Aylar & Regaip • 4 Ocak Miraç • 22 Ocak Berat • 8 Şubat Ramazan • 5 Mart Kadir Gecesi."),
-                            KnowledgeCard("İlmihal", "İslam'ın 5 Şartı, Abdest & Gusül", "Kelime-i Şehadet, Namaz (Sabah 4, Öğle 10, İkindi 8, Akşam 5, Yatsı 13 rekât), Zekât, Oruç, Hac.")
+                            KnowledgeCard("İlmihal", "İslam'ın 5 Şartı, Abdest & Gusül", "Kelime-i Şehadet, Namaz (Sabah 4, Öğle 10, İkindi 8, Akşam 5, Yatsı 13 rekât), Zekât, Oruç, Hac."),
+                            KnowledgeCard("Peygamberler", "Hz. Âdem (a.s.)", "Kur'an'da insanın yaratılışı, Hz. Âdem'e isimlerin öğretilmesi, imtihan ve tövbe anlatılır. Bakara 2:30–39 ve Tâhâ 20:115–123."),
+                            KnowledgeCard("Peygamberler", "Hz. Nuh (a.s.)", "Uzun süre kavmini tevhide çağırması, sabrı ve tufan kıssası. Hûd 11:25–49 ve Nûh sûresi."),
+                            KnowledgeCard("Peygamberler", "Hz. İbrahim (a.s.)", "Putperestliğe karşı tevhid mücadelesi, ateş imtihanı, Kâbe'nin inşası ve teslimiyet. Enbiyâ 21:51–70; Bakara 2:124–129."),
+                            KnowledgeCard("Peygamberler", "Hz. İsmail (a.s.)", "Babasına itaati, kurban imtihanındaki teslimiyeti ve Kâbe'nin inşasına katkısı. Sâffât 37:100–111; Bakara 2:127."),
+                            KnowledgeCard("Peygamberler", "Hz. Yusuf (a.s.)", "Kardeşlerinin kıskançlığı, kuyu, iffet imtihanı, zindan ve affedicilik. Yusuf sûresi baştan sona bu kıssayı anlatır."),
+                            KnowledgeCard("Peygamberler", "Hz. Eyyûb (a.s.)", "Hastalık ve sıkıntı karşısında sabır, dua ve Allah'ın rahmetine güven. Enbiyâ 21:83–84; Sâd 38:41–44."),
+                            KnowledgeCard("Peygamberler", "Hz. Musa (a.s.)", "Firavun'a karşı hakikati söylemesi, İsrailoğulları'nın kurtuluşu ve vahiy. Kasas 28; Tâhâ 20; A'râf 7."),
+                            KnowledgeCard("Peygamberler", "Hz. Dâvûd ve Hz. Süleyman (a.s.)", "Adalet, hikmet, şükür ve emanet bilinci. Sâd 38:17–40; Neml 27:15–44."),
+                            KnowledgeCard("Peygamberler", "Hz. Yunus (a.s.)", "Zorlukta Allah'a yöneliş ve samimi dua. Enbiyâ 21:87–88; Sâffât 37:139–148."),
+                            KnowledgeCard("Peygamberler", "Hz. Zekeriyyâ ve Hz. Yahyâ (a.s.)", "İbadet, güzel ahlak, dua ve Allah'ın rahmetinden ümit kesmeme. Âl-i İmrân 3:38–41; Meryem 19:2–15."),
+                            KnowledgeCard("Peygamberler", "Hz. İsa (a.s.)", "Kur'an'a göre Allah'ın kulu ve elçisi, Meryem oğlu Mesih'tir; doğumu ve mucizeleri anlatılır. Âl-i İmrân 3:45–55; Mâide 5:110."),
+                            KnowledgeCard("Sahabiler", "Hz. Ebû Bekir (r.a.)", "Hicrette Peygamberimize yol arkadaşlığı, sadakati ve ilk halife oluşuyla bilinir. Sakinliği ve fedakârlığı siyer kaynaklarında öne çıkar."),
+                            KnowledgeCard("Sahabiler", "Hz. Ömer (r.a.)", "Adalet hassasiyeti, istişare ve kamu emanetini koruma anlayışıyla tanınır. İkinci halifedir."),
+                            KnowledgeCard("Sahabiler", "Hz. Osman (r.a.)", "Hayâsı, cömertliği ve Kur'an mushaflarının çoğaltılıp merkezlere gönderilmesi hizmetiyle anılır. Üçüncü halifedir."),
+                            KnowledgeCard("Sahabiler", "Hz. Ali (r.a.)", "İlim, cesaret ve hikmetiyle tanınır. Dördüncü halifedir; erken dönem İslam tarihinde önemli bir yere sahiptir."),
+                            KnowledgeCard("Sahabiler", "Hz. Hatice (r.a.)", "İslam'ı ilk kabul eden kişidir. İlk vahiy sonrasında Peygamberimize destek olmuş, malı ve gönlüyle İslam davetine katkı sunmuştur."),
+                            KnowledgeCard("Sahabiler", "Hz. Bilâl-i Habeşî (r.a.)", "İnancı sebebiyle ağır baskılara rağmen sebat etmiş, İslam'ın ilk müezzinlerinden biri olmuştur."),
+                            KnowledgeCard("Sahabiler", "Mus'ab bin Umeyr (r.a.)", "Medine'ye gönderilen ilk öğretmen ve davetçilerden biridir. Tebliğde nezaket ve fedakârlık örneğidir."),
+                            KnowledgeCard("Sahabiler", "Selmân-ı Fârisî (r.a.)", "Hakikati arayışı ve Hendek Gazvesi'nde hendek fikrini önermesiyle tanınır."),
+                            KnowledgeCard("Sahabiler", "Abdurrahman bin Avf (r.a.)", "Ticarette dürüstlüğü, cömertliği ve ihtiyaç sahiplerine yardımıyla örnek gösterilir."),
+                            KnowledgeCard("Siyer", "Mekke Dönemi", "İlk vahiyden hicrete kadar tebliğ, sabır, boykot, Habeşistan hicreti ve Müslümanların inançlarını koruma mücadelesi."),
+                            KnowledgeCard("Siyer", "Medine Dönemi", "Mescid-i Nebevî'nin inşası, muhacir-ensar kardeşliği, Medine toplumunun düzenlenmesi ve savunma mücadeleleri."),
+                            KnowledgeCard("Siyer", "Veda Haccı ve Veda Hutbesi", "Can, mal ve onur dokunulmazlığı, emanet, kul hakkı ve kardeşlik ilkeleri üzerinde durulur. Rivayetler hadis kaynaklarında farklı lafızlarla aktarılır."),
+                            KnowledgeCard("Tefsir", "İhlâs Sûresi", "Allah'ın birliğini, hiçbir şeye muhtaç olmadığını ve eşinin/benzerinin bulunmadığını bildirir. Tevhidin özlü anlatımıdır."),
+                            KnowledgeCard("Tefsir", "Felak ve Nâs Sureleri", "İnsanın görünen ve görünmeyen kötülüklerden Allah'a sığınmasını öğreten iki sûredir."),
+                            KnowledgeCard("Tefsir", "Hucurât 49:13", "İnsanların farklı kavim ve topluluklar halinde yaratılmasının tanışma vesilesi olduğu, üstünlüğün takva ile ölçüldüğü bildirilir."),
+                            KnowledgeCard("Hadis", "Ameller Niyetlere Göredir", "Buhârî ve Müslim'de yer alan hadis, amellerin değerinde niyetin belirleyici olduğunu öğretir."),
+                            KnowledgeCard("Hadis", "Kendisi İçin İstediğini Kardeşi İçin İstemek", "Müslim ve Buhârî'de aktarılan hadis, müminler arasında samimiyet ve iyilik istemeyi vurgular."),
+                            KnowledgeCard("Ahlak", "Doğruluk ve Emanet", "Müslüman'ın sözünde, alışverişinde ve sorumluluklarında güvenilir olması; emaneti ehline vermesi temel ahlak ilkelerindendir."),
+                            KnowledgeCard("Ahlak", "Komşuluk ve Kul Hakkı", "Komşuya eziyet etmemek, ihtiyaç sahibini gözetmek ve başkasının hakkını ihlal etmemek dinî ahlakın temel konularındandır."),
+                            KnowledgeCard("Dua", "Sıkıntı Anında Dua", "Enbiyâ 21:87'de Hz. Yunus'un duası yer alır: 'Senden başka ilah yoktur. Seni tenzih ederim. Ben gerçekten zalimlerden oldum.'"),
+                            KnowledgeCard("İslam Tarihi", "Hicrî Takvimin Başlangıcı", "Hicrî takvim, Hz. Ömer döneminde hicret olayı başlangıç alınarak düzenlenmiştir; ay yılı esasına dayanır.")
                         )
                     }
                     var kbCat by remember { mutableStateOf("Tümü") }
-                    val cats = listOf("Tümü", "Akaid", "Tefsir", "Siyer", "Peygamberler", "Sahabiler", "İlmihal")
+                    val cats = listOf("Tümü", "Akaid", "Tefsir", "Siyer", "Peygamberler", "Sahabiler", "İlmihal", "Hadis", "Ahlak", "Dua", "İslam Tarihi")
                     Column {
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             cats.forEach { c ->
