@@ -1180,7 +1180,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 }
                 3 -> {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("$locLabel — 7 Aralık 2026", color = accentColor, fontWeight = FontWeight.SemiBold)
+                        Text("$locLabel — Güncel Namaz Vakitleri", color = accentColor, fontWeight = FontWeight.SemiBold)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Ezan Hatırlatması (5 sn ses)", color = textPrimary, fontSize = 13.sp)
                             Switch(checked = adhanEnabled, onCheckedChange = { enabled ->
