@@ -3,6 +3,8 @@ name: Build Vakit Multimedya Platformu APK
 on:
   push:
     branches: [ main, master ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
@@ -17,6 +19,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
+      - name: Run unit tests
+        run: gradle testDebugUnitTest
       - name: Build Debug & Release APK
         run: |
           gradle assembleDebug
@@ -24,10 +28,10 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Vakit-Multimedya-2.1.0-debug
+          name: Zaman-TV-Radyo-2.2.0-debug
           path: app/build/outputs/apk/debug/app-debug.apk
       - name: Upload Release Unsigned APK
         uses: actions/upload-artifact@v4
         with:
-          name: Vakit-Multimedya-2.1.0-release-unsigned
+          name: Zaman-TV-Radyo-2.2.0-release-unsigned
           path: app/build/outputs/apk/release/app-release-unsigned.apk
