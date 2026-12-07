@@ -1,6 +1,7 @@
 package com.cengiz718.vakittvpro
 
 import android.app.Activity
+import android.app.DownloadManager
 import android.app.PictureInPictureParams
 import android.os.Build
 import android.util.Rational
@@ -12,6 +13,8 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.net.VpnService
+import android.os.Environment
+import android.widget.Toast
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -692,7 +695,23 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             containerColor = accentColor,
                             contentColor = Color(0xFF0B1120)
                         ) {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(dlUrl)))
+                            if (dlUrl.endsWith(".apk", ignoreCase = true)) {
+                                runCatching {
+                                    val request = DownloadManager.Request(Uri.parse(dlUrl))
+                                        .setTitle("Zaman TV & Radyo v$newVer")
+                                        .setDescription("Güncelleme indiriliyor")
+                                        .setMimeType("application/vnd.android.package-archive")
+                                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                        .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "Zaman-TV-Radyo-$newVer.apk")
+                                    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                    manager.enqueue(request)
+                                    Toast.makeText(context, "Güncelleme indiriliyor. Tamamlanınca bildirime dokunarak kurun.", Toast.LENGTH_LONG).show()
+                                }.onFailure {
+                                    Toast.makeText(context, "İndirme başlatılamadı: ${it.message}", Toast.LENGTH_LONG).show()
+                                }
+                            } else {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(dlUrl)))
+                            }
                         }
                     }
                 }
