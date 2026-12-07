@@ -1285,6 +1285,29 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     QiblaCompassScreen(lat = lat, lon = lon, accentColor = accentColor, textColor = textPrimary)
                 }
                 5 -> {
+                    if (inAppYoutubeUrl != null) {
+                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(inAppYoutubeTitle, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1)
+                                TextButton(onClick = { inAppYoutubeUrl = null }) { Text("Dini Videolara Dön") }
+                            }
+                            AndroidView(
+                                factory = { ctx ->
+                                    android.webkit.WebView(ctx).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.mediaPlaybackRequiresUserGesture = false
+                                        settings.loadsImagesAutomatically = true
+                                        settings.setSupportMultipleWindows(false)
+                                        webViewClient = android.webkit.WebViewClient()
+                                        webChromeClient = android.webkit.WebChromeClient()
+                                        loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().weight(1f)
+                            )
+                        }
+                    } else {
                     val kb = remember {
                         listOf(
                             KnowledgeCard("Akaid", "Tevhid ve Ehl-i Sünnet İtikadı", "Allah'ın zatında, sıfatlarında ve fiillerinde bir olduğunu kabul etmek; Kur'an ve sahih sünnet çizgisinde dengeli inanç esaslarına bağlı kalmaktır."),
@@ -1388,6 +1411,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                 }
                             }
                         }
+                    }
                     }
                 }
                 6 -> {
