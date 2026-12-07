@@ -246,7 +246,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
             StreamChannel("diyanet_cocuk", "Diyanet Çocuk", "Çocuk", null, "https://www.youtube.com/@TRTDiyanetCocuk/videos", "Çocuklara yönelik dinî ve eğitici videolar"),
 
             // Ulusal TV
-            StreamChannel("trt1", "TRT 1", "Ulusal TV", null, "https://www.trt1.com.tr/canli-izle", "TRT 1 resmî canlı yayın sayfası"),
+            StreamChannel("trt1", "TRT 1", "Ulusal TV", "https://tv-trt1.medya.trt.com.tr/master_720.m3u8", "https://www.trt1.com.tr/canli-izle", "TRT 1 resmî canlı yayın sayfası"),
             StreamChannel("atv", "ATV", "Ulusal TV", null, "https://www.atv.com.tr/webtv/canli-yayin", "ATV resmî canlı yayın sayfası"),
             StreamChannel("kanal_d", "Kanal D", "Ulusal TV", null, "https://www.kanald.com.tr/canli-yayin", "Kanal D resmî canlı yayın sayfası"),
             StreamChannel("show_tv", "Show TV", "Ulusal TV", null, "https://www.showtv.com.tr/canli-yayin", "Show TV resmî canlı yayın sayfası"),
@@ -260,7 +260,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
             StreamChannel("sozcu_tv", "Sözcü TV", "Ulusal TV", null, "https://www.sozcu.com.tr/tv", "Sözcü TV resmî yayın sayfası"),
 
             // Haber
-            StreamChannel("trt_haber", "TRT Haber", "Haber", null, "https://www.trthaber.com/canli-yayin-izle.html", "TRT Haber resmî canlı yayın sayfası"),
+            StreamChannel("trt_haber", "TRT Haber", "Haber", "https://tv-trthaber.medya.trt.com.tr/master.m3u8", "https://www.trthaber.com/canli-yayin-izle.html", "TRT Haber resmî canlı yayın sayfası"),
             StreamChannel("a_haber", "A Haber", "Haber", null, "https://www.ahaber.com.tr/canli-yayin", "A Haber resmî canlı yayın sayfası"),
             StreamChannel("cnn_turk", "CNN Türk", "Haber", null, "https://www.cnnturk.com/canli-yayin", "CNN Türk resmî canlı yayın sayfası"),
             StreamChannel("ntv", "NTV", "Haber", null, "https://www.ntv.com.tr/canli-yayin", "NTV resmî canlı yayın sayfası"),
@@ -269,22 +269,22 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
             StreamChannel("bloomberg_ht", "Bloomberg HT", "Haber", null, "https://www.bloomberght.com/tv", "Bloomberg HT resmî yayın sayfası"),
 
             // Spor
-            StreamChannel("trt_spor", "TRT Spor", "Spor", null, "https://www.trtspor.com.tr/canli-yayin", "TRT Spor resmî canlı yayın sayfası"),
-            StreamChannel("trt_spor_yildiz", "TRT Spor Yıldız", "Spor", null, "https://www.trtspor.com.tr/", "TRT Spor resmî yayın sitesi"),
+            StreamChannel("trt_spor", "TRT Spor", "Spor", "https://tv-trtspor1.medya.trt.com.tr/master_720.m3u8", "https://www.trtspor.com.tr/canli-yayin", "TRT Spor resmî canlı yayın sayfası"),
+            StreamChannel("trt_spor_yildiz", "TRT Spor Yıldız", "Spor", "https://tv-trtspor2.medya.trt.com.tr/master_720.m3u8", "https://www.trtspor.com.tr/", "TRT Spor resmî yayın sitesi"),
             StreamChannel("a_spor", "A Spor", "Spor", null, "https://www.aspor.com.tr/webtv/canli-yayin", "A Spor resmî canlı yayın sayfası"),
             StreamChannel("ht_spor", "HT Spor", "Spor", null, "https://www.htspor.com/canliyayin", "HT Spor resmî canlı yayın sayfası"),
 
             // Belgesel ve kültür
-            StreamChannel("trt_belgesel", "TRT Belgesel", "Belgesel & Kültür", null, "https://www.trtbelgesel.com.tr/canli-izle", "TRT Belgesel resmî canlı yayın sayfası"),
-            StreamChannel("trt2", "TRT 2", "Belgesel & Kültür", null, "https://www.trt2.com.tr/canli-izle", "Sanat, kültür ve belgesel yayınları"),
-            StreamChannel("trt_turk", "TRT Türk", "Belgesel & Kültür", null, "https://www.trtturk.com.tr/", "TRT Türk resmî yayın sitesi"),
+            StreamChannel("trt_belgesel", "TRT Belgesel", "Belgesel & Kültür", "https://tv-trtbelgesel.medya.trt.com.tr/master_720.m3u8", "https://www.trtbelgesel.com.tr/canli-izle", "TRT Belgesel resmî canlı yayın sayfası"),
+            StreamChannel("trt2", "TRT 2", "Belgesel & Kültür", "https://tv-trt2.medya.trt.com.tr/master_720.m3u8", "https://www.trt2.com.tr/canli-izle", "Sanat, kültür ve belgesel yayınları"),
+            StreamChannel("trt_turk", "TRT Türk", "Belgesel & Kültür", "https://tv-trtturk.medya.trt.com.tr/master.m3u8", "https://www.trtturk.com.tr/", "TRT Türk resmî yayın sitesi"),
 
             // Türkçe radyo
-            StreamChannel("trt_radyo1", "TRT Radyo 1", "Radyo", null, "https://www.trtdinle.com/radyolar", "Haber, kültür, eğitim ve spor"),
-            StreamChannel("trt_fm", "TRT FM", "Radyo", null, "https://www.trtdinle.com/radyolar", "Türkçe pop ve güncel müzik"),
-            StreamChannel("trt_turku", "TRT Türkü", "Radyo", null, "https://www.trtdinle.com/radyolar", "Türk halk müziği ve türküler"),
-            StreamChannel("trt_nagme", "TRT Nağme", "Radyo", null, "https://www.trtdinle.com/radyolar", "Türk sanat müziği"),
-            StreamChannel("trt_radyo_haber", "TRT Radyo Haber", "Radyo", null, "https://www.trtdinle.com/radyolar", "Türkiye ve dünyadan haberler"),
+            StreamChannel("trt_radyo1", "TRT Radyo 1", "Radyo", "https://radio-trtradyo1.live.trt.com.tr/master.m3u8", "https://www.trtdinle.com/radyolar", "Haber, kültür, eğitim ve spor"),
+            StreamChannel("trt_fm", "TRT FM", "Radyo", "https://radio-trtfm.live.trt.com.tr/master.m3u8", "https://www.trtdinle.com/radyolar", "Türkçe pop ve güncel müzik"),
+            StreamChannel("trt_turku", "TRT Türkü", "Radyo", "https://radio-trtturku.live.trt.com.tr/master.m3u8", "https://www.trtdinle.com/radyolar", "Türk halk müziği ve türküler"),
+            StreamChannel("trt_nagme", "TRT Nağme", "Radyo", "https://radio-trtnagme.live.trt.com.tr/master.m3u8", "https://www.trtdinle.com/radyolar", "Türk sanat müziği"),
+            StreamChannel("trt_radyo_haber", "TRT Radyo Haber", "Radyo", "https://radio-trtradyohaber.live.trt.com.tr/master.m3u8", "https://www.trtdinle.com/radyolar", "Türkiye ve dünyadan haberler"),
             StreamChannel("kral_fm", "Kral FM", "Radyo", null, "https://www.kralmuzik.com.tr/kral-fm/canli-dinle", "Türkçe müzik ve arabesk"),
             StreamChannel("powerturk", "PowerTürk", "Radyo", null, "https://www.powerapp.com.tr/powerturk", "Türkçe pop"),
             StreamChannel("super_fm", "Süper FM", "Radyo", null, "https://www.superfm.com.tr/canli-dinle", "Türkçe pop"),
