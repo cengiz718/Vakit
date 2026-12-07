@@ -66,6 +66,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private fun youtubeEmbedUrl(raw: String): String {
+    val uri = Uri.parse(raw)
+    val videoId = uri.getQueryParameter("v")
+        ?: if (uri.host?.contains("youtu.be", ignoreCase = true) == true) uri.lastPathSegment else null
+        ?: uri.pathSegments.lastOrNull()?.takeIf { uri.path?.contains("/embed/") == true }
+    return if (!videoId.isNullOrBlank()) {
+        "https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&playsinline=1&rel=0"
+    } else raw
+}
+
 data class StreamChannel(
     val id: String,
     val name: String,
@@ -1119,6 +1129,29 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     }
                 }
                 1 -> {
+                    if (inAppYoutubeUrl != null) {
+                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(inAppYoutubeTitle, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1)
+                                TextButton(onClick = { inAppYoutubeUrl = null }) { Text("Videolara Dön") }
+                            }
+                            AndroidView(
+                                factory = { ctx ->
+                                    android.webkit.WebView(ctx).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.mediaPlaybackRequiresUserGesture = false
+                                        settings.loadsImagesAutomatically = true
+                                        settings.setSupportMultipleWindows(false)
+                                        webViewClient = android.webkit.WebViewClient()
+                                        webChromeClient = android.webkit.WebChromeClient()
+                                        loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().weight(1f)
+                            )
+                        }
+                    } else {
                     val itemsFd = remember {
                         listOf(
                             Triple("Tarih & Maneviyat", "Yunus Emre (TRT İzle)", "https://www.youtube.com/watch?v=ANayfUkfV-s"),
@@ -1130,13 +1163,19 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(itemsFd) { (cat, title, url) ->
-                            Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth().clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }) {
+                            Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth().clickable {
+                                if (url.contains("youtube.com") || url.contains("youtu.be")) {
+                                    inAppYoutubeTitle = title
+                                    inAppYoutubeUrl = url
+                                } else context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }) {
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     Text(cat, color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     Text(title, color = textPrimary, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
+                    }
                     }
                 }
                 2 -> {
@@ -1321,6 +1360,29 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     }
                 }
                 6 -> {
+                    if (inAppYoutubeUrl != null) {
+                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(inAppYoutubeTitle, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1)
+                                TextButton(onClick = { inAppYoutubeUrl = null }) { Text("Videolara Dön") }
+                            }
+                            AndroidView(
+                                factory = { ctx ->
+                                    android.webkit.WebView(ctx).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.mediaPlaybackRequiresUserGesture = false
+                                        settings.loadsImagesAutomatically = true
+                                        settings.setSupportMultipleWindows(false)
+                                        webViewClient = android.webkit.WebViewClient()
+                                        webChromeClient = android.webkit.WebChromeClient()
+                                        loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().weight(1f)
+                            )
+                        }
+                    } else {
                     data class QuizQ(val q: String, val options: List<String>, val answerIdx: Int)
                     data class KidsVideo(val badge: String, val title: String, val desc: String, val url: String)
                     val kidsVideos = remember {
@@ -1344,7 +1406,12 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     var feedback by remember { mutableStateOf("") }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(kidsVideos) { v ->
-                            Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth().clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(v.url))) }) {
+                            Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth().clickable {
+                                if (v.url.contains("youtube.com") || v.url.contains("youtu.be")) {
+                                    inAppYoutubeTitle = v.title
+                                    inAppYoutubeUrl = v.url
+                                } else context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(v.url)))
+                            }) {
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     Text("[${v.badge}] ${v.title}", color = accentColor, fontWeight = FontWeight.Bold)
                                     Text(v.desc, color = textPrimary, fontSize = 13.sp)
@@ -1368,6 +1435,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                 }
                             }
                         }
+                    }
                     }
                 }
                 7 -> {
