@@ -169,6 +169,13 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var inAppYoutubeUrl by remember { mutableStateOf<String?>(null) }
     var inAppYoutubeTitle by remember { mutableStateOf("Video") }
     val tabs = listOf("TV & Radyo", "Film & Dizi", "Kaynak Ekle", "Vakitler", "Kıble", "Dini Bilgi", "Çocuk", "Harem Altın", "Haberler", "Hava", "Zikirmatik", "Ayarlar")
+    var navGroup by remember { mutableStateOf("Canlı") }
+    val navGroups = listOf(
+        "Canlı" to listOf(0, 7, 8, 9),
+        "İçerik" to listOf(1, 2),
+        "Maneviyat" to listOf(3, 4, 5, 10),
+        "Aile & Sistem" to listOf(6, 11)
+    )
 
     // PLAYER & QUALITY SETTINGS
     var isFullscreen by remember { mutableStateOf(false) }
@@ -783,22 +790,44 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
 
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                tabs.forEachIndexed { index, title ->
-                    if (kidsLockEnabled && (index == 2 || index == 11)) return@forEachIndexed
+                navGroups.forEach { group ->
+                    val visibleGroup = if (kidsLockEnabled) group.first != "İçerik" && group.first != "Aile & Sistem" || group.first == "Aile & Sistem" else true
+                    if (visibleGroup) {
+                        val activeGroup = navGroup == group.first
+                        FilterChip(
+                            selected = activeGroup,
+                            onClick = {
+                                navGroup = group.first
+                                val allowed = group.second.filterNot { kidsLockEnabled && (it == 2 || it == 11) }
+                                if (allowed.isNotEmpty() && selectedTab !in allowed) selectedTab = allowed.first()
+                            },
+                            label = { Text(group.first, fontSize = 12.sp) }
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val visibleTabs = navGroups.firstOrNull { it.first == navGroup }?.second.orEmpty()
+                    .filterNot { kidsLockEnabled && (it == 2 || it == 11) }
+                visibleTabs.forEach { index ->
                     val active = selectedTab == index
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = if (active) accentColor else cardColor,
                         modifier = Modifier.clickable { selectedTab = index }
                     ) {
                         Text(
-                            text = title,
+                            text = tabs[index],
                             color = if (active) Color.White else textPrimary,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
                 }
