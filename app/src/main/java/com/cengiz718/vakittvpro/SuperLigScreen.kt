@@ -190,10 +190,12 @@ fun SuperLigScreen(
 
         item {
             Text(
-                "Kaynak deposunu görüntüle",
+                "Kaynak deposunu görüntüle ↗",
                 color = accentColor,
                 fontSize = 11.sp,
-                modifier = Modifier.padding(vertical = 8.dp)
+                modifier = Modifier.padding(vertical = 8.dp).then(Modifier.clickable {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SuperLigDataSource.REPOSITORY_URL)))
+                })
             )
         }
     }
