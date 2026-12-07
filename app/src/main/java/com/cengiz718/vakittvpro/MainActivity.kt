@@ -258,7 +258,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var updateAvailable by remember { mutableStateOf<Pair<String, String>?>(null) }
     var updateStatusText by remember { mutableStateOf("") }
     val currentVersionName = remember {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.3.0" }.getOrDefault("2.3.0")
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.4.0" }.getOrDefault("2.4.0")
     }
 
     val trackSelector = remember { DefaultTrackSelector(context) }
