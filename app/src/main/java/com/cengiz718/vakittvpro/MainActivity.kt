@@ -271,6 +271,14 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
         trackSelector.setParameters(trackSelector.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !enabled).build())
     }
 
+    LaunchedEffect(subtitlesEnabled) {
+        trackSelector.setParameters(
+            trackSelector.buildUponParameters()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
+                .build()
+        )
+    }
+
     fun applyVideoQuality(q: String) {
         selectedQuality = q
         prefs.edit().putString("video_quality", q).apply()
