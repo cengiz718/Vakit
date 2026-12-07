@@ -1301,34 +1301,34 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     }
                 }
                 7 -> {
-                    val kurlar = listOf("Gram Altın (Harem)" to "6.280,71 ₺", "Çeyrek Altın (Harem)" to "10.296,00 ₺", "Cumhuriyet Altını" to "42.320,00 ₺", "USD / TRY" to "50,9300 / 50,9900 ₺", "EUR / TRY" to "55,0150 / 55,1870 ₺", "GBP / TRY" to "65,7930 / 66,1030 ₺")
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(kurlar) { (k, v) ->
-                            Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
-                                Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(k, color = textPrimary, fontWeight = FontWeight.Medium)
-                                    Text(v, color = accentColor, fontWeight = FontWeight.Bold)
-                                }
+                    AndroidView(
+                        factory = { ctx ->
+                            android.webkit.WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.loadsImagesAutomatically = true
+                                webViewClient = android.webkit.WebViewClient()
+                                webChromeClient = android.webkit.WebChromeClient()
+                                loadUrl("https://www.haremaltin.com/?lang=tr")
                             }
-                        }
-                    }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
                 8 -> {
-                    val haberler = listOf(
-                        NewsEntry("Diyanet Haber", "Güncel", "Mukaddes Üç Aylar 10 Aralık'ta Başlayacak", "Recep, Şaban ve Ramazan ayları 10 Aralık Perşembe başlıyor.", "https://www.diyanethaber.com.tr/"),
-                        NewsEntry("TRT Haber", "05:02", "Kabine Beştepe'de Toplanacak", "Ekonomi ve güncel başlıklar bugün Beştepe'de ele alınacak.", "https://www.trthaber.com/son-dakika-haberleri"),
-                        NewsEntry("TRT Haber", "03:57", "Adıyaman, Erzurum ve İstanbul'da Kar Tatili", "Adıyaman (Çelikhan, Sincik), Erzurum ve İstanbul'un bazı ilçelerinde eğitime ara verildi.", "https://www.trthaber.com/haber/turkiye/istanbulun-bazi-ilcelerinde-egitime-ara-verildi-965653.html")
-                    )
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(haberler) { h ->
-                            Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth().clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(h.url))) }) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Text("${h.source} (${h.time}) • ${h.title}", color = accentColor, fontWeight = FontWeight.Bold)
-                                    Text(h.summary, color = textPrimary, fontSize = 13.sp)
-                                }
+                    AndroidView(
+                        factory = { ctx ->
+                            android.webkit.WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.loadsImagesAutomatically = true
+                                webViewClient = android.webkit.WebViewClient()
+                                webChromeClient = android.webkit.WebChromeClient()
+                                loadUrl("https://www.trthaber.com/son-dakika-haberleri")
                             }
-                        }
-                    }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
                 9 -> {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
