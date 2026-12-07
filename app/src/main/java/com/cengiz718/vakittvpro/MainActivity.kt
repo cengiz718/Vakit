@@ -1,0 +1,884 @@
+package com.cengiz718.vakittvpro
+
+import android.app.Activity
+import android.app.PictureInPictureParams
+import android.os.Build
+import android.util.Rational
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.onFocusChanged
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+data class StreamChannel(
+    val id: String,
+    val name: String,
+    val type: String,
+    val streamUrl: String?,
+    val webUrl: String,
+    val subtitle: String
+)
+
+data class KnowledgeCard(
+    val category: String,
+    val title: String,
+    val body: String
+)
+
+data class NewsEntry(
+    val source: String,
+    val time: String,
+    val title: String,
+    val summary: String,
+    val url: String
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            VakitTvProApp(onExitApp = {
+                stopService(Intent(this, BackgroundAudioService::class.java))
+                finishAndRemoveTask()
+            })
+        }
+    }
+
+    override fun onDestroy() {
+        stopService(Intent(this, BackgroundAudioService::class.java))
+        super.onDestroy()
+    }
+}
+
+@Composable
+fun VakitTvProApp(onExitApp: () -> Unit = {}) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences("vakittv_prefs", Context.MODE_PRIVATE) }
+
+    // 6-THEME ENGINE
+    var themeMode by remember { mutableStateOf(prefs.getString("theme_mode", "zumrut") ?: "zumrut") }
+    val bgColor = when (themeMode) {
+        "gece" -> Color(0xFF0A1628)
+        "krem" -> Color(0xFFF4F1EA)
+        "kabe" -> Color(0xFF09090B)
+        "turkuaz" -> Color(0xFF083344)
+        "bordo" -> Color(0xFF3B0A18)
+        else -> Color(0xFF062C22)
+    }
+    val cardColor = when (themeMode) {
+        "gece" -> Color(0xFF132440)
+        "krem" -> Color(0xFFFFFFFF)
+        "kabe" -> Color(0xFF18181B)
+        "turkuaz" -> Color(0xFF0E4A5F)
+        "bordo" -> Color(0xFF521124)
+        else -> Color(0xFF0B3B2E)
+    }
+    val textPrimary = if (themeMode == "krem") Color(0xFF1C1917) else Color.White
+    val accentColor = when (themeMode) {
+        "gece" -> Color(0xFF60A5FA)
+        "krem" -> Color(0xFF166534)
+        "kabe" -> Color(0xFFFBBF24)
+        "turkuaz" -> Color(0xFF22D3EE)
+        "bordo" -> Color(0xFFF59E0B)
+        else -> Color(0xFFF59E0B)
+    }
+
+    var selectedTab by remember { mutableStateOf(0) }
+    val tabs = listOf("TV & Radyo", "Film & Dizi", "Kaynak Ekle", "Vakitler", "Kıble", "Dini Bilgi", "Çocuk", "Harem Altın", "Haberler", "Hava", "Zikirmatik", "Ayarlar")
+
+    // PLAYER & QUALITY SETTINGS
+    var isFullscreen by remember { mutableStateOf(false) }
+    var autoFullscreenOnPlay by remember { mutableStateOf(prefs.getBoolean("auto_fullscreen", true)) }
+    var selectedQuality by remember { mutableStateOf(prefs.getString("video_quality", "Otomatik") ?: "Otomatik") }
+    var resizeModeIdx by remember { mutableStateOf(prefs.getInt("resize_mode", 0)) }
+    var playbackSpeed by remember { mutableStateOf(1.0f) }
+    var isMuted by remember { mutableStateOf(false) }
+
+    // OTHER SETTINGS
+    var autoUpdateEnabled by remember { mutableStateOf(prefs.getBoolean("auto_update", true)) }
+    var updateIntervalMin by remember { mutableStateOf(prefs.getInt("update_interval", 30)) }
+    var adhanEnabled by remember { mutableStateOf(prefs.getBoolean("adhan_reminder", false)) }
+    var adhanLeadMin by remember { mutableStateOf(prefs.getInt("adhan_lead_min", 0)) }
+    var largeTextMode by remember { mutableStateOf(prefs.getBoolean("large_text", false)) }
+    var kidsLockEnabled by remember { mutableStateOf(prefs.getBoolean("kids_lock", false)) }
+    var favoriteIds by remember { mutableStateOf(prefs.getStringSet("favorite_ids", emptySet()) ?: emptySet()) }
+    var selectedChannelCat by remember { mutableStateOf("Tümü") }
+    var githubQuery by remember { mutableStateOf(prefs.getString("github_query", "turkey iptv m3u json") ?: "turkey iptv m3u json") }
+    var githubAutoEnabled by remember { mutableStateOf(prefs.getBoolean("github_auto", false)) }
+    var githubStatus by remember { mutableStateOf("") }
+
+    val defaultChannels = remember {
+        listOf(
+            StreamChannel("diyanet_tv", "Diyanet TV", "Canlı TV (HLS)", "https://eustr73.mediatriple.net/videoonlylive/mtkgeuihrlfwlive/uystkxrvlxl/playlist.m3u8", "https://www.diyanet.tv/ozel-yayinlar/video/canli-izle", "Resmî canlı TV akışı"),
+            StreamChannel("diyanet_radio", "Diyanet Sesli Yayın", "Radyo (HLS)", "https://eustr73.mediatriple.net/audioonlylive/mtkgeuihrlfwlive/uystkxrvlxl/playlist.m3u8", "https://diyanetkuranradyo.com/canli-dinle", "Kur'an-ı Kerim tilaveti, meal ve sohbetler"),
+            StreamChannel("kuran_radyo", "Diyanet Kur'an Radyo (88.2 FM)", "Web Radyo", null, "https://diyanetkuranradyo.com/canli-dinle", "7/24 Hatim, Meal ve Tefsir"),
+            StreamChannel("mekke_medine", "Mescid-i Haram & Mescid-i Nebevi", "7/24 HD", null, "https://makkahlive.net/tr", "Mekke (Kâbe) ve Medine canlı yayınları")
+        )
+    }
+
+    var customChannels by remember { mutableStateOf<List<StreamChannel>>(emptyList()) }
+    val allChannels = remember(defaultChannels, customChannels) { defaultChannels + customChannels }
+    val lastChId = prefs.getString("vakit_last_tv", "diyanet_tv")
+    var activeChannel by remember { mutableStateOf(defaultChannels.find { it.id == lastChId } ?: defaultChannels.first()) }
+
+    var savedM3uUrl by remember { mutableStateOf(prefs.getString("m3u_url", "") ?: "") }
+    var savedJsonUrl by remember { mutableStateOf(prefs.getString("json_url", "") ?: "") }
+    var xtreamServer by remember { mutableStateOf(prefs.getString("xtream_server", "") ?: "") }
+    var xtreamUser by remember { mutableStateOf(prefs.getString("xtream_user", "") ?: "") }
+    var xtreamPass by remember { mutableStateOf(prefs.getString("xtream_pass", "") ?: "") }
+    var sourceStatus by remember { mutableStateOf("") }
+    var updateAvailable by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val trackSelector = remember { DefaultTrackSelector(context) }
+    val loadControl = remember {
+        DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                15_000, // minBufferMs (donmayı önler)
+                45_000, // maxBufferMs (düşük RAM dostu)
+                1_500,  // bufferForPlaybackMs (hızlı başlangıç)
+                3_000   // bufferForPlaybackAfterRebufferMs
+            )
+            .setTargetBufferBytes(12 * 1024 * 1024) // 12 MB RAM sınırı
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+    }
+    val exoPlayer = remember {
+        ExoPlayer.Builder(context)
+            .setTrackSelector(trackSelector)
+            .setLoadControl(loadControl)
+            .build().apply {
+                addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        // Kesilme anında otomatik yeniden bağlan
+                        prepare()
+                        playWhenReady = true
+                    }
+                })
+                defaultChannels.first().streamUrl?.let { url ->
+                    setMediaItem(MediaItem.fromUri(url))
+                    prepare()
+                }
+            }
+    }
+
+    fun applyVideoQuality(q: String) {
+        selectedQuality = q
+        prefs.edit().putString("video_quality", q).apply()
+        val builder = trackSelector.buildUponParameters()
+        when (q) {
+            "1080p Full HD" -> builder.setMaxVideoSize(1920, 1080).setMaxVideoBitrate(8_000_000)
+            "720p HD" -> builder.setMaxVideoSize(1280, 720).setMaxVideoBitrate(3_500_000)
+            "480p SD" -> builder.setMaxVideoSize(854, 480).setMaxVideoBitrate(1_500_000)
+            "360p Tasarruf" -> builder.setMaxVideoSize(640, 360).setMaxVideoBitrate(800_000)
+            else -> builder.clearVideoSizeConstraints().setMaxVideoBitrate(Int.MAX_VALUE)
+        }
+        trackSelector.setParameters(builder.build())
+    }
+
+    fun toggleFullscreen(enter: Boolean) {
+        isFullscreen = enter
+        activity?.let { act ->
+            val controller = WindowCompat.getInsetsController(act.window, act.window.decorView)
+            if (enter) {
+                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            } else {
+                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    suspend fun refreshAllSources() {
+        val loaded = mutableListOf<StreamChannel>()
+        if (savedM3uUrl.isNotBlank()) {
+            runCatching { loaded += PlaylistSources.parseM3u(PlaylistSources.fetchText(savedM3uUrl), "M3U") }
+        }
+        if (savedJsonUrl.isNotBlank()) {
+            runCatching { loaded += PlaylistSources.parseJsonChannels(PlaylistSources.fetchText(savedJsonUrl)) }
+        }
+        if (xtreamServer.isNotBlank() && xtreamUser.isNotBlank() && xtreamPass.isNotBlank()) {
+            runCatching { loaded += PlaylistSources.fetchXtreamLiveStreams(xtreamServer, xtreamUser, xtreamPass) }
+        }
+        if (loaded.isNotEmpty()) {
+            customChannels = loaded
+            sourceStatus = "${loaded.size} kanal otomatik güncellendi."
+        }
+    }
+
+    LaunchedEffect(autoUpdateEnabled, updateIntervalMin) {
+        updateAvailable = PlaylistSources.checkAppUpdate()
+        if (githubAutoEnabled && githubQuery.isNotBlank()) {
+            runCatching { PlaylistSources.searchGitHubAndImport(githubQuery) }.onSuccess { ghList ->
+                if (ghList.isNotEmpty()) {
+                    customChannels = (customChannels + ghList).distinctBy { it.streamUrl ?: it.name }
+                    githubStatus = "GitHub'dan ${ghList.size} yayın çekildi."
+                }
+            }
+        }
+        if (autoUpdateEnabled) {
+            refreshAllSources()
+            while (true) {
+                delay(updateIntervalMin * 60_000L)
+                refreshAllSources()
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+            exoPlayer.release()
+        }
+    }
+
+    // FULLSCREEN PLAYER OVERLAY
+    if (isFullscreen) {
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = exoPlayer
+                        useController = true
+                        resizeMode = when (resizeModeIdx) {
+                            1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                            2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        }
+                    }
+                },
+                update = { view ->
+                    view.resizeMode = when (resizeModeIdx) {
+                        1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                        2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            Row(
+                modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(onClick = {
+                    val nextQ = when (selectedQuality) {
+                        "Otomatik" -> "1080p Full HD"
+                        "1080p Full HD" -> "720p HD"
+                        "720p HD" -> "480p SD"
+                        else -> "Otomatik"
+                    }
+                    applyVideoQuality(nextQ)
+                }) { Text("Kalite: $selectedQuality", fontSize = 12.sp) }
+                Button(onClick = { toggleFullscreen(false) }) { Text("Tam Ekrandan Çık", fontSize = 12.sp) }
+            }
+        }
+        return
+    }
+
+    MaterialTheme(
+        colorScheme = if (themeMode == "krem") lightColorScheme(primary = accentColor, background = bgColor, surface = cardColor)
+        else darkColorScheme(primary = accentColor, background = bgColor, surface = cardColor)
+    ) {
+        val textScale = if (largeTextMode) 1.15f else 1.0f
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(bgColor)
+                .padding(12.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Vakit Multimedya Platformu",
+                    color = textPrimary,
+                    fontSize = (20 * textScale).sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Button(onClick = {
+                    exoPlayer.stop()
+                    exoPlayer.clearMediaItems()
+                    exoPlayer.release()
+                    onExitApp()
+                }) { Text("Çıkış", fontSize = 12.sp) }
+            }
+            Text(
+                text = "Adıyaman • İmsak 05:55 | Gram: 6.280,71 ₺ | Hava: 6°C",
+                color = accentColor,
+                fontSize = (12 * textScale).sp,
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                tabs.forEachIndexed { index, title ->
+                    if (kidsLockEnabled && (index == 1 || index == 9)) return@forEachIndexed
+                    val active = selectedTab == index
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (active) accentColor else cardColor,
+                        modifier = Modifier.clickable { selectedTab = index }
+                    ) {
+                        Text(
+                            text = title,
+                            color = if (active) Color.White else textPrimary,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            when (selectedTab) {
+                0 -> {
+                    // GELİŞMİŞ TV & RADYO PLAYER
+                    Text("${activeChannel.name} (${activeChannel.type}) • $selectedQuality", color = textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(modifier = Modifier.fillMaxWidth().height(210.dp).background(Color.Black)) {
+                        AndroidView(
+                            factory = { ctx ->
+                                PlayerView(ctx).apply {
+                                    player = exoPlayer
+                                    useController = true
+                                }
+                            },
+                            update = { view ->
+                                view.resizeMode = when (resizeModeIdx) {
+                                    1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                    2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                    else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    // Player Kontrol Çubuğu (Tam Ekran, HD Kalite, Oran, Hız, Ses)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Button(onClick = { toggleFullscreen(true) }) { Text("Tam Ekran", fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                activity?.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+                            }
+                        }) { Text("PiP", color = textPrimary, fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            val nextQ = when (selectedQuality) {
+                                "Otomatik" -> "1080p Full HD"
+                                "1080p Full HD" -> "720p HD"
+                                "720p HD" -> "480p SD"
+                                "480p SD" -> "360p Tasarruf"
+                                else -> "Otomatik"
+                            }
+                            applyVideoQuality(nextQ)
+                        }) { Text("Kalite: $selectedQuality", color = textPrimary, fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            resizeModeIdx = (resizeModeIdx + 1) % 3
+                            prefs.edit().putInt("resize_mode", resizeModeIdx).apply()
+                        }) {
+                            val lbl = listOf("Sığdır", "Doldur", "Yakınlaştır")[resizeModeIdx]
+                            Text("Oran: $lbl", color = textPrimary, fontSize = 11.sp)
+                        }
+                        OutlinedButton(onClick = {
+                            playbackSpeed = if (playbackSpeed == 1.0f) 1.25f else if (playbackSpeed == 1.25f) 1.5f else 1.0f
+                            exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
+                        }) { Text("Hız: ${playbackSpeed}x", color = textPrimary, fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            isMuted = !isMuted
+                            exoPlayer.volume = if (isMuted) 0f else 1f
+                        }) { Text(if (isMuted) "Sesi Aç" else "Sessiz", color = textPrimary, fontSize = 11.sp) }
+                    }
+                    // 5 Saatlik Canlı Geri Sarma (Timeshift)
+                    var timeshiftMin by remember { mutableStateOf(0f) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Geri Sar (${timeshiftMin.toInt()} dk):", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        listOf(-300 to "-5 sa", -60 to "-1 sa", -15 to "-15 dk", 0 to "CANLI").forEach { (delta, lbl) ->
+                            OutlinedButton(onClick = {
+                                if (delta == 0) {
+                                    timeshiftMin = 0f
+                                    exoPlayer.seekToDefaultPosition()
+                                } else {
+                                    timeshiftMin = (timeshiftMin - delta).coerceIn(0f, 300f)
+                                    val targetPos = (exoPlayer.currentPosition + delta * 60_000L).coerceAtLeast(0L)
+                                    if (exoPlayer.isCurrentMediaItemSeekable) exoPlayer.seekTo(targetPos)
+                                }
+                            }) { Text(lbl, color = textPrimary, fontSize = 11.sp) }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val chCats = listOf("Tümü", "Favoriler ★", "Canlı TV (HLS)", "Radyo (HLS)", "Web Radyo", "7/24 HD", "M3U", "JSON", "Xtream TV")
+                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        chCats.forEach { cat ->
+                            val act = selectedChannelCat == cat
+                            FilterChip(selected = act, onClick = { selectedChannelCat = cat }, label = { Text(cat, fontSize = 11.sp) })
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val filteredChannels = allChannels.filter { ch ->
+                        when (selectedChannelCat) {
+                            "Tümü" -> true
+                            "Favoriler ★" -> favoriteIds.contains(ch.id)
+                            else -> ch.type.contains(selectedChannelCat, ignoreCase = true)
+                        }
+                    }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(filteredChannels) { ch ->
+                            val isFav = favoriteIds.contains(ch.id)
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = cardColor),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    activeChannel = ch
+                                    if (ch.streamUrl != null) {
+                                        exoPlayer.setMediaItem(MediaItem.fromUri(ch.streamUrl))
+                                        exoPlayer.prepare()
+                                        exoPlayer.playWhenReady = true
+                                        if (autoFullscreenOnPlay) toggleFullscreen(true)
+                                    } else {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ch.webUrl)))
+                                    }
+                                }
+                            ) {
+                                Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(ch.name, color = textPrimary, fontWeight = FontWeight.Bold)
+                                        Text("${ch.type} • ${ch.subtitle}", color = accentColor, fontSize = 12.sp)
+                                    }
+                                    TextButton(onClick = {
+                                        val nextFav = if (isFav) favoriteIds - ch.id else favoriteIds + ch.id
+                                        favoriteIds = nextFav
+                                        prefs.edit().putStringSet("favorite_ids", nextFav).apply()
+                                    }) {
+                                        Text(if (isFav) "★" else "☆", color = accentColor, fontSize = 20.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                1 -> {
+                    val itemsFd = remember {
+                        listOf(
+                            Triple("Tarih & Maneviyat", "Yunus Emre (TRT İzle)", "https://www.youtube.com/watch?v=ANayfUkfV-s"),
+                            Triple("Dizi & Film", "tabii — TRT Dijital Platformu", "https://www.tabii.com/tr"),
+                            Triple("Ücretsiz Dizi & Film", "PuhuTV — Türk Dizileri & Yeşilçam", "https://puhutv.com/"),
+                            Triple("Ulusal TV", "TRT 1 — Gönül Dağı, Teşkilat, Diriliş", "https://www.trt.net.tr/yayin-akisi"),
+                            Triple("Türkçe Radyo", "TRT FM, TRT Türkü, TRT Radyo 1", "https://radyo.trt.net.tr/")
+                        )
+                    }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(itemsFd) { (cat, title, url) ->
+                            Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth().clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    Text(cat, color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text(title, color = textPrimary, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+                2 -> {
+                    var rawInput by remember { mutableStateOf("") }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Otomatik Güncelleme ($updateIntervalMin dk)", color = textPrimary, fontWeight = FontWeight.SemiBold)
+                                Switch(checked = autoUpdateEnabled, onCheckedChange = {
+                                    autoUpdateEnabled = it
+                                    prefs.edit().putBoolean("auto_update", it).apply()
+                                })
+                            }
+                        }
+                        item { OutlinedTextField(value = savedM3uUrl, onValueChange = { savedM3uUrl = it }, label = { Text("M3U / M3U8 URL") }, modifier = Modifier.fillMaxWidth()) }
+                        item { OutlinedTextField(value = savedJsonUrl, onValueChange = { savedJsonUrl = it }, label = { Text("JSON Kanal Listesi URL (.json)") }, modifier = Modifier.fillMaxWidth()) }
+                        item {
+                            Text("Xtream Codes Girişi", color = accentColor, fontWeight = FontWeight.Bold)
+                            OutlinedTextField(value = xtreamServer, onValueChange = { xtreamServer = it }, label = { Text("Sunucu URL (http://...)") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = xtreamUser, onValueChange = { xtreamUser = it }, label = { Text("Kullanıcı Adı") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = xtreamPass, onValueChange = { xtreamPass = it }, label = { Text("Şifre") }, modifier = Modifier.fillMaxWidth())
+                        }
+                        item { OutlinedTextField(value = rawInput, onValueChange = { rawInput = it }, label = { Text("Veya Ham .json / #EXTM3U Yapıştır") }, modifier = Modifier.fillMaxWidth().height(90.dp)) }
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    prefs.edit().putString("m3u_url", savedM3uUrl).putString("json_url", savedJsonUrl)
+                                        .putString("xtream_server", xtreamServer).putString("xtream_user", xtreamUser).putString("xtream_pass", xtreamPass).apply()
+                                    scope.launch {
+                                        sourceStatus = "Kaynaklar yükleniyor..."
+                                        if (rawInput.isNotBlank()) {
+                                            val parsed = if (rawInput.trim().startsWith("{") || rawInput.trim().startsWith("[")) PlaylistSources.parseJsonChannels(rawInput)
+                                            else PlaylistSources.parseM3u(rawInput, "Yapıştırılan M3U")
+                                            customChannels = customChannels + parsed
+                                            sourceStatus = "${parsed.size} kanal eklendi."
+                                        }
+                                        refreshAllSources()
+                                    }
+                                }) { Text("Kaydet & Güncelle") }
+                                OutlinedButton(onClick = { customChannels = emptyList(); sourceStatus = "Özel kanallar temizlendi." }) { Text("Temizle", color = textPrimary) }
+                            }
+                            if (sourceStatus.isNotBlank()) Text(sourceStatus, color = accentColor, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                        }
+                    }
+                }
+                3 -> {
+                    var vakitler by remember { mutableStateOf(listOf("İmsak" to "05:55", "Güneş" to "07:22", "Öğle" to "12:23", "İkindi" to "14:54", "Akşam" to "17:15", "Yatsı" to "18:36")) }
+                    var locLabel by remember { mutableStateOf("Adıyaman (Diyanet)") }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("$locLabel — 7 Aralık 2026", color = accentColor, fontWeight = FontWeight.SemiBold)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Ezan Hatırlatması (5 sn ses)", color = textPrimary, fontSize = 13.sp)
+                            Switch(checked = adhanEnabled, onCheckedChange = { enabled ->
+                                adhanEnabled = enabled
+                                prefs.edit().putBoolean("adhan_reminder", enabled).apply()
+                                if (enabled) AdhanReminderManager.scheduleDailyReminders(context, vakitler)
+                                else AdhanReminderManager.cancelReminders(context)
+                            })
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                scope.launch {
+                                    val (lat, lon) = AdhanReminderManager.getDeviceCoordsOrDefault(context)
+                                    runCatching { AdhanReminderManager.fetchPrayerTimesByLocation(lat, lon) }.onSuccess { fetched ->
+                                        vakitler = fetched
+                                        locLabel = "Konum (${String.format("%.2f", lat)}, ${String.format("%.2f", lon)})"
+                                        if (adhanEnabled) AdhanReminderManager.scheduleDailyReminders(context, fetched)
+                                    }
+                                }
+                            }) { Text("Konuma Göre Güncelle", fontSize = 12.sp) }
+                            OutlinedButton(onClick = { AdhanReminderManager.playFiveSecondAdhanTone() }) { Text("5 sn Ezan Test", color = textPrimary, fontSize = 12.sp) }
+                        }
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(vakitler) { (ad, saat) ->
+                                Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
+                                    Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(ad, color = textPrimary, fontWeight = FontWeight.Medium)
+                                        Text(saat, color = accentColor, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                4 -> {
+                    val (lat, lon) = remember { AdhanReminderManager.getDeviceCoordsOrDefault(context) }
+                    QiblaCompassScreen(lat = lat, lon = lon, accentColor = accentColor, textColor = textPrimary)
+                }
+                5 -> {
+                    val kb = remember {
+                        listOf(
+                            KnowledgeCard("Akaid", "Tevhid ve Ehl-i Sünnet İtikadı", "Allah'ın zatında, sıfatlarında ve fiillerinde bir olduğunu kabul etmek; Kur'an ve sahih sünnet çizgisinde dengeli inanç esaslarına bağlı kalmaktır."),
+                            KnowledgeCard("Akaid", "İmanın 6 Şartı (Âmentü)", "Allah'a, meleklerine, kitaplarına, peygamberlerine, ahiret gününe ve hayır ile şerrin Allah'ın takdiriyle olduğuna iman etmektir."),
+                            KnowledgeCard("Akaid", "Zâtî ve Sübûtî Sıfatlar", "Zâtî: Vücud, Kıdem, Bekâ, Vahdâniyet, Muhâlefetün lil-havâdis, Kıyâm bi-nefsihî. Sübûtî: Hayat, İlim, Sem', Basar, İrade, Kudret, Kelâm, Tekvîn."),
+                            KnowledgeCard("Tefsir", "Fâtiha Suresi Tefsiri", "Kur'an'ın özeti olan Fâtiha; hamd ile başlar, yalnız Allah'a kulluk ve yardım dilemeyi öğretir, Sırât-ı Müstakîm duasıyla biter."),
+                            KnowledgeCard("Tefsir", "Âyetü'l-Kürsî Hikmetleri (Bakara, 255)", "Allah'ın Hayy ve Kayyûm olduğunu, O'nu uyku tutmadığını, ilminin gökleri ve yeri kuşattığını bildirir."),
+                            KnowledgeCard("Tefsir", "İnşirah ve Asr Sureleri", "Her zorlukla beraber bir kolaylık vardır (İnşirah, 5). Kurtuluş iman, salih amel, hakkı ve sabrı tavsiye iledir (Asr)."),
+                            KnowledgeCard("Siyer", "İlk Vahiy, Hicret ve Medine Vesikası", "Hira'da 'Oku!' emriyle başlayan risalet; 622 Hicret'i, Ensar-Muhacir kardeşliği ve Medine Vesikası ile kurumsallaştı."),
+                            KnowledgeCard("Siyer", "Hudeybiye, Mekke'nin Fethi ve Veda Hutbesi", "628 Hudeybiye Barışı, 630 Mekke'nin fethi ve 632 Veda Hutbesi'nde insan hakları ile takva üstünlüğü ilan edildi."),
+                            KnowledgeCard("Peygamberler", "Hz. Âdem, Nuh, İbrahim, Yusuf, Musa, İsa", "Tevhid, sabır, iffet, tevekkül ve merhamet örnekleriyle peygamber kıssaları."),
+                            KnowledgeCard("Sahabiler", "Hulefâ-i Râşidîn, Hz. Hatice & Hz. Bilâl", "Hz. Ebubekir, Hz. Ömer, Hz. Osman, Hz. Ali, Hz. Hatice ve Hz. Bilâl-i Habeşî'nin örnek hayatları."),
+                            KnowledgeCard("Kur'an Merkezi", "Fâtiha, Yâsîn, İnşirah, Asr & İhlâs (Arapça + Meal)", "Bilin ki kalpler ancak Allah'ı anmakla huzur bulur (Ra'd, 28). Sesli Kur'an ve kaldığın yerden devam desteği."),
+                            KnowledgeCard("Kandil Takvimi", "2026–2027 Diyanet Dini Günler", "10 Aralık 2026 Üç Aylar & Regaip • 4 Ocak Miraç • 22 Ocak Berat • 8 Şubat Ramazan • 5 Mart Kadir Gecesi."),
+                            KnowledgeCard("İlmihal", "İslam'ın 5 Şartı, Abdest & Gusül", "Kelime-i Şehadet, Namaz (Sabah 4, Öğle 10, İkindi 8, Akşam 5, Yatsı 13 rekât), Zekât, Oruç, Hac.")
+                        )
+                    }
+                    var kbCat by remember { mutableStateOf("Tümü") }
+                    val cats = listOf("Tümü", "Akaid", "Tefsir", "Siyer", "Peygamberler", "Sahabiler", "İlmihal")
+                    Column {
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            cats.forEach { c ->
+                                val act = kbCat == c
+                                Surface(shape = RoundedCornerShape(10.dp), color = if (act) accentColor else cardColor, modifier = Modifier.clickable { kbCat = c }) {
+                                    Text(c, color = if (act) Color.White else textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(kb.filter { kbCat == "Tümü" || it.category == kbCat }) { item ->
+                                Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
+                                    Column(modifier = Modifier.padding(14.dp)) {
+                                        Text("[${item.category}] ${item.title}", color = accentColor, fontWeight = FontWeight.Bold)
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(item.body, color = textPrimary, fontSize = (13 * textScale).sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                6 -> {
+                    data class QuizQ(val q: String, val options: List<String>, val answerIdx: Int)
+                    data class KidsVideo(val badge: String, val title: String, val desc: String, val url: String)
+                    val kidsVideos = remember {
+                        listOf(
+                            KidsVideo("Resmî Kanal", "TRT Diyanet Çocuk — Tüm Videolar", "Değerler eğitimi, çizgi filmler ve eğlenceli bilgiler.", "https://www.youtube.com/@TRTDiyanetCocuk/videos"),
+                            KidsVideo("Çizgi Film", "Temelden Öğreniyorum — Besmele", "Eymen ve Asya, Peygamber Efendimiz'in sünnetlerini öğreniyor.", "https://www.youtube.com/watch?v=W8XSzixXGjM"),
+                            KidsVideo("Çizgi Film", "Yıldızlar Gibi — İyiler Cemiyeti", "İyilik ve yardımlaşmayı anlatan TRT Diyanet Çocuk çizgi filmi.", "https://www.youtube.com/watch?v=FCyR9gYxQ4k"),
+                            KidsVideo("Çizgi Film", "Değerler Takımı — Sorumluluk", "Diyanet Çocuk'tan sorumluluk bilincini aşılayan çizgi film.", "https://www.youtube.com/watch?v=QZ20g0_q-Fg"),
+                            KidsVideo("Çizgi Film & Oyun", "TRT Çocuk Resmî Video Merkezi", "Rafadan Tayfa, Akıllı Tavşan Momo, İbi, Aslan ve Niloya.", "https://www.trtcocuk.net.tr/video")
+                        )
+                    }
+                    val quiz = remember {
+                        listOf(
+                            QuizQ("İslam'ın şartı kaçtır?", listOf("3", "5", "6"), 1),
+                            QuizQ("İlk insan ve ilk peygamber kimdir?", listOf("Hz. Âdem (a.s.)", "Hz. Nuh (a.s.)", "Hz. İbrahim (a.s.)"), 0),
+                            QuizQ("Kâbe hangi şehirdedir?", listOf("Medine", "Kudüs", "Mekke"), 2)
+                        )
+                    }
+                    var qIdx by remember { mutableStateOf(0) }
+                    var score by remember { mutableStateOf(0) }
+                    var feedback by remember { mutableStateOf("") }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(kidsVideos) { v ->
+                            Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth().clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(v.url))) }) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    Text("[${v.badge}] ${v.title}", color = accentColor, fontWeight = FontWeight.Bold)
+                                    Text(v.desc, color = textPrimary, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                        item {
+                            Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Mini Yarışma (Skor: $score / ${quiz.size})", color = accentColor, fontWeight = FontWeight.Bold)
+                                    val cur = quiz[qIdx]
+                                    Text(cur.q, color = textPrimary, fontWeight = FontWeight.SemiBold)
+                                    cur.options.forEachIndexed { idx, opt ->
+                                        Button(onClick = {
+                                            if (idx == cur.answerIdx) { score += 1; feedback = "Maşallah! Doğru cevap." }
+                                            else { feedback = "Doğru cevap: ${cur.options[cur.answerIdx]}" }
+                                            qIdx = (qIdx + 1) % quiz.size
+                                        }, modifier = Modifier.fillMaxWidth()) { Text(opt) }
+                                    }
+                                    if (feedback.isNotBlank()) Text(feedback, color = accentColor, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                7 -> {
+                    val kurlar = listOf("Gram Altın (Harem)" to "6.280,71 ₺", "Çeyrek Altın (Harem)" to "10.296,00 ₺", "Cumhuriyet Altını" to "42.320,00 ₺", "USD / TRY" to "50,9300 / 50,9900 ₺", "EUR / TRY" to "55,0150 / 55,1870 ₺", "GBP / TRY" to "65,7930 / 66,1030 ₺")
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(kurlar) { (k, v) ->
+                            Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
+                                Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(k, color = textPrimary, fontWeight = FontWeight.Medium)
+                                    Text(v, color = accentColor, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+                8 -> {
+                    val haberler = listOf(
+                        NewsEntry("Diyanet Haber", "Güncel", "Mukaddes Üç Aylar 10 Aralık'ta Başlayacak", "Recep, Şaban ve Ramazan ayları 10 Aralık Perşembe başlıyor.", "https://www.diyanethaber.com.tr/"),
+                        NewsEntry("TRT Haber", "05:02", "Kabine Beştepe'de Toplanacak", "Ekonomi ve güncel başlıklar bugün Beştepe'de ele alınacak.", "https://www.trthaber.com/son-dakika-haberleri"),
+                        NewsEntry("TRT Haber", "03:57", "Adıyaman, Erzurum ve İstanbul'da Kar Tatili", "Adıyaman (Çelikhan, Sincik), Erzurum ve İstanbul'un bazı ilçelerinde eğitime ara verildi.", "https://www.trthaber.com/haber/turkiye/istanbulun-bazi-ilcelerinde-egitime-ara-verildi-965653.html")
+                    )
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(haberler) { h ->
+                            Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth().clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(h.url))) }) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    Text("${h.source} (${h.time}) • ${h.title}", color = accentColor, fontWeight = FontWeight.Bold)
+                                    Text(h.summary, color = textPrimary, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                9 -> {
+                    val hava = listOf("Adıyaman (Bugün)" to "6°C • Hafif Yağmur (7° / 1°)", "Adıyaman (Salı)" to "Güneşli (3° / -1°)", "İstanbul" to "3°C • Karla Karışık", "Ankara" to "1°C • Hafif Kar", "İzmir" to "7°C • Çok Bulutlu")
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(hava) { (city, cond) ->
+                            Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
+                                Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(city, color = textPrimary, fontWeight = FontWeight.Medium)
+                                    Text(cond, color = accentColor, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                10 -> {
+                    var count by remember { mutableStateOf(0) }
+                    Column(modifier = Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Sübhanallah (Hedef: 33)", color = accentColor, fontSize = 16.sp)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text("$count", color = textPrimary, fontSize = 56.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(20.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(onClick = { count = (count + 1) % 34 }) { Text("Zikir Çek (+1)") }
+                            OutlinedButton(onClick = { count = 0 }) { Text("Sıfırla", color = textPrimary) }
+                        }
+                    }
+                }
+                11 -> {
+                    // KAPSAMLI AYARLAR MODÜLÜ
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item { Text("Görünüm & Tema", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                        item {
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    "zumrut" to "1. Zümrüt & Altın",
+                                    "gece" to "2. Gece Mavisi",
+                                    "krem" to "3. Sıcak Krem",
+                                    "kabe" to "4. Kâbe Siyahı (OLED)",
+                                    "turkuaz" to "5. Turkuaz Çini",
+                                    "bordo" to "6. Bordo & Kehribar"
+                                ).forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = themeMode == key,
+                                        onClick = { themeMode = key; prefs.edit().putString("theme_mode", key).apply() },
+                                        label = { Text(label, fontSize = 12.sp) }
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Büyük Yazı / TV Modu", color = textPrimary)
+                                Switch(checked = largeTextMode, onCheckedChange = { largeTextMode = it; prefs.edit().putBoolean("large_text", it).apply() })
+                            }
+                        }
+                        item { Text("Yayın & HD Kalite Ayarları", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                        item {
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("Otomatik", "1080p Full HD", "720p HD", "480p SD", "360p Tasarruf").forEach { q ->
+                                    FilterChip(selected = selectedQuality == q, onClick = { applyVideoQuality(q) }, label = { Text(q, fontSize = 11.sp) })
+                                }
+                            }
+                        }
+                        item {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Otomatik Kanal Güncelleme", color = textPrimary)
+                                Switch(checked = autoUpdateEnabled, onCheckedChange = { autoUpdateEnabled = it; prefs.edit().putBoolean("auto_update", it).apply() })
+                            }
+                        }
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(15, 30, 60).forEach { min ->
+                                    FilterChip(selected = updateIntervalMin == min, onClick = { updateIntervalMin = min; prefs.edit().putInt("update_interval", min).apply() }, label = { Text("$min dk", fontSize = 12.sp) })
+                                }
+                            }
+                        }
+                        item { Text("Ezan & Aile Güvenliği", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                        item {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("5 sn Ezan Hatırlatması", color = textPrimary)
+                                Switch(checked = adhanEnabled, onCheckedChange = { adhanEnabled = it; prefs.edit().putBoolean("adhan_reminder", it).apply() })
+                            }
+                        }
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(0 to "Vaktinde", 10 to "10 dk önce", 15 to "15 dk önce").forEach { (m, lbl) ->
+                                    FilterChip(selected = adhanLeadMin == m, onClick = { adhanLeadMin = m; prefs.edit().putInt("adhan_lead_min", m).apply() }, label = { Text(lbl, fontSize = 12.sp) })
+                                }
+                            }
+                        }
+                        item {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Çocuk Kilidi (Ayar/Kaynak Gizle)", color = textPrimary)
+                                Switch(checked = kidsLockEnabled, onCheckedChange = { kidsLockEnabled = it; prefs.edit().putBoolean("kids_lock", it).apply() })
+                            }
+                        }
+                        item { Text("GitHub Otomatik Arama (.json & Canlı Yayın)", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                        item {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Açılışta GitHub'dan Otomatik Çek", color = textPrimary)
+                                Switch(checked = githubAutoEnabled, onCheckedChange = {
+                                    githubAutoEnabled = it
+                                    prefs.edit().putBoolean("github_auto", it).apply()
+                                })
+                            }
+                            OutlinedTextField(
+                                value = githubQuery,
+                                onValueChange = { githubQuery = it; prefs.edit().putString("github_query", it).apply() },
+                                label = { Text("GitHub Arama Kelimesi / Kullanıcı") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Button(onClick = {
+                                scope.launch {
+                                    githubStatus = "GitHub'da aranıyor..."
+                                    runCatching { PlaylistSources.searchGitHubAndImport(githubQuery) }
+                                        .onSuccess { list ->
+                                            customChannels = (customChannels + list).distinctBy { it.streamUrl ?: it.name }
+                                            githubStatus = "${list.size} kanal/JSON eklendi."
+                                        }
+                                        .onFailure { githubStatus = "GitHub araması başarısız oldu." }
+                                }
+                            }) { Text("Şimdi GitHub'dan Ara & Çek", fontSize = 12.sp) }
+                            if (githubStatus.isNotBlank()) Text(githubStatus, color = accentColor, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                        }
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { scope.launch { updateAvailable = PlaylistSources.checkAppUpdate() } }) {
+                                    Text("Güncellemeyi Kontrol Et", fontSize = 12.sp)
+                                }
+                                OutlinedButton(onClick = {
+                                    prefs.edit().clear().apply()
+                                    themeMode = "zumrut"
+                                    selectedQuality = "Otomatik"
+                                    largeTextMode = false
+                                    kidsLockEnabled = false
+                                }) {
+                                    Text("Ayarları Sıfırla", color = textPrimary, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
