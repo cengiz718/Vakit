@@ -1409,6 +1409,15 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         Triple("Yunus Emre — TRT İzle", "Tarih ve maneviyat temalı dizi", "https://www.youtube.com/watch?v=ANayfUkfV-s")
                     )
                     Column(modifier = Modifier.fillMaxSize()) {
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            cats.forEach { c ->
+                                val act = kbCat == c
+                                Surface(shape = RoundedCornerShape(10.dp), color = if (act) accentColor else cardColor, modifier = Modifier.clickable { kbCat = c }) {
+                                    Text(c, color = if (act) Color.White else textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
                         if (kbCat == "Dini Videolar") {
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 item {
@@ -1431,15 +1440,6 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                 }
                             }
                         } else {
-                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                cats.forEach { c ->
-                                    val act = kbCat == c
-                                    Surface(shape = RoundedCornerShape(10.dp), color = if (act) accentColor else cardColor, modifier = Modifier.clickable { kbCat = c }) {
-                                        Text(c, color = if (act) Color.White else textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-                                    }
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(kb.filter { kbCat == "Tümü" || it.category == kbCat }) { item ->
                                     Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
