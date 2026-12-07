@@ -1128,7 +1128,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             Switch(checked = adhanEnabled, onCheckedChange = { enabled ->
                                 adhanEnabled = enabled
                                 prefs.edit().putBoolean("adhan_reminder", enabled).apply()
-                                if (enabled) AdhanReminderManager.scheduleDailyReminders(context, vakitler)
+                                if (enabled) AdhanReminderManager.scheduleDailyReminders(context, vakitler, adhanLeadMin)
                                 else AdhanReminderManager.cancelReminders(context)
                             })
                         }
