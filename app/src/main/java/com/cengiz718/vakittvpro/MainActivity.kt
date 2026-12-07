@@ -202,7 +202,20 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
 
     var customChannels by remember { mutableStateOf<List<StreamChannel>>(emptyList()) }
     val allChannels = remember(defaultChannels, customChannels) { defaultChannels + customChannels }
+    val lastChId = prefs.getString("vakit_last_tv", "diyanet_tv")
+    var activeChannel by remember { mutableStateOf(defaultChannels.find { it.id == lastChId } ?: defaultChannels.first()) }
     val currentEpg = remember(epgProgrammes, activeChannel) { EpgDataSource.currentProgramme(epgProgrammes, activeChannel.name) }
+
+    val defaultM3uUrls = PlaylistSources.DEFAULT_M3U_URLS.joinToString("\n")
+    var savedM3uUrl by remember { mutableStateOf(prefs.getString("m3u_url", defaultM3uUrls) ?: defaultM3uUrls) }
+    var savedJsonUrl by remember { mutableStateOf(prefs.getString("json_url", "") ?: "") }
+    val defaultRepos = PlaylistSources.DEFAULT_REPO_URLS.joinToString("\n")
+    var savedRepoUrls by remember { mutableStateOf(prefs.getString("repo_urls", defaultRepos) ?: defaultRepos) }
+    var repoPlugins by remember { mutableStateOf<List<RepoPluginInfo>>(emptyList()) }
+    var xtreamServer by remember { mutableStateOf(prefs.getString("xtream_server", "") ?: "") }
+    var xtreamUser by remember { mutableStateOf(prefs.getString("xtream_user", "") ?: "") }
+    var xtreamPass by remember { mutableStateOf(prefs.getString("xtream_pass", "") ?: "") }
+    var sourceStatus by remember { mutableStateOf("") }
     val localPlaylistPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching {
@@ -215,23 +228,11 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
             }.onFailure { sourceStatus = "Dosya açılamadı: ${it.message ?: "Geçersiz biçim"}" }
         }
     }
-    val lastChId = prefs.getString("vakit_last_tv", "diyanet_tv")
-    var activeChannel by remember { mutableStateOf(defaultChannels.find { it.id == lastChId } ?: defaultChannels.first()) }
 
-    val defaultM3uUrls = PlaylistSources.DEFAULT_M3U_URLS.joinToString("\n")
-    var savedM3uUrl by remember { mutableStateOf(prefs.getString("m3u_url", defaultM3uUrls) ?: defaultM3uUrls) }
-    var savedJsonUrl by remember { mutableStateOf(prefs.getString("json_url", "") ?: "") }
-    val defaultRepos = PlaylistSources.DEFAULT_REPO_URLS.joinToString("\n")
-    var savedRepoUrls by remember { mutableStateOf(prefs.getString("repo_urls", defaultRepos) ?: defaultRepos) }
-    var repoPlugins by remember { mutableStateOf<List<RepoPluginInfo>>(emptyList()) }
-    var xtreamServer by remember { mutableStateOf(prefs.getString("xtream_server", "") ?: "") }
-    var xtreamUser by remember { mutableStateOf(prefs.getString("xtream_user", "") ?: "") }
-    var xtreamPass by remember { mutableStateOf(prefs.getString("xtream_pass", "") ?: "") }
-    var sourceStatus by remember { mutableStateOf("") }
     var updateAvailable by remember { mutableStateOf<Pair<String, String>?>(null) }
     var updateStatusText by remember { mutableStateOf("") }
     val currentVersionName = remember {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.2.0" }.getOrDefault("2.1.0")
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.2.0" }.getOrDefault("2.2.0")
     }
 
     val trackSelector = remember { DefaultTrackSelector(context) }
