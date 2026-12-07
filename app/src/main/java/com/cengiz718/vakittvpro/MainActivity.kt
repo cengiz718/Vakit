@@ -141,6 +141,8 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     }
 
     var selectedTab by remember { mutableStateOf(0) }
+    var epgProgrammes by remember { mutableStateOf<List<EpgProgramme>>(emptyList()) }
+    var epgUrl by remember { mutableStateOf(prefs.getString("epg_url", "") ?: "") }
     var weatherDays by remember { mutableStateOf<List<WeatherDay>>(emptyList()) }
     var weatherLoading by remember { mutableStateOf(false) }
     var weatherError by remember { mutableStateOf("") }
@@ -200,6 +202,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
 
     var customChannels by remember { mutableStateOf<List<StreamChannel>>(emptyList()) }
     val allChannels = remember(defaultChannels, customChannels) { defaultChannels + customChannels }
+    val currentEpg = remember(epgProgrammes, activeChannel) { EpgDataSource.currentProgramme(epgProgrammes, activeChannel.name) }
     val localPlaylistPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching {
@@ -311,6 +314,10 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
 
     suspend fun refreshAllSources() = coroutineScope {
         sourceStatus = "Kaynaklar paralel yükleniyor..."
+        if (epgUrl.isNotBlank()) {
+            val epg = withTimeoutOrNull(20_000L) { runCatching { EpgDataSource.fetch(epgUrl) }.getOrNull() }
+            if (!epg.isNullOrEmpty()) epgProgrammes = epg
+        }
         val m3uJobs = savedM3uUrl.lines().map { it.trim() }.filter { it.isNotBlank() }.map { m3uUrl ->
             async {
                 withTimeoutOrNull(18_000L) {
@@ -788,6 +795,11 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             }
                             VipBadge(text = "CANLI", bgColor = Color(0xFFDC2626))
                         }
+                        if (currentEpg != null) {
+                            Text("Şu an: ${currentEpg.title}", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                        } else if (epgUrl.isNotBlank()) {
+                            Text("EPG verisi bekleniyor veya bu kanal eşleşmedi.", color = textPrimary.copy(alpha = 0.7f), fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+                        }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Box(
@@ -1108,6 +1120,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         }
                         item { OutlinedTextField(value = savedM3uUrl, onValueChange = { savedM3uUrl = it }, label = { Text("M3U / M3U8 URL") }, modifier = Modifier.fillMaxWidth()) }
                         item { OutlinedTextField(value = savedJsonUrl, onValueChange = { savedJsonUrl = it }, label = { Text("JSON Kanal Listesi URL (.json)") }, modifier = Modifier.fillMaxWidth()) }
+                        item { OutlinedTextField(value = epgUrl, onValueChange = { epgUrl = it; prefs.edit().putString("epg_url", it).apply() }, label = { Text("EPG / XMLTV URL (isteğe bağlı)") }, modifier = Modifier.fillMaxWidth()) }
                         item {
                             Text("WioSpor & TurkSinema Repo (repo.json)", color = accentColor, fontWeight = FontWeight.Bold)
                             OutlinedTextField(
