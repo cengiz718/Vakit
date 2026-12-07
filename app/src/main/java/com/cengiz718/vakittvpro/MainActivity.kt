@@ -300,13 +300,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     val currentEpg = remember(epgProgrammes, activeChannel) { EpgDataSource.currentProgramme(epgProgrammes, activeChannel.name) }
 
     val defaultM3uUrls = PlaylistSources.DEFAULT_M3U_URLS.joinToString("\n")
-    val backupM3uUrl = "https://raw.githubusercontent.com/ghokun/tv/main/bin/playlist.m3u"
-    var savedM3uUrl by remember {
-        mutableStateOf(
-            (prefs.getString("m3u_url", defaultM3uUrls) ?: defaultM3uUrls)
-                .let { current -> if (current.lines().any { it.trim() == backupM3uUrl }) current else "$current\n$backupM3uUrl" }
-        )
-    }
+    var savedM3uUrl by remember { mutableStateOf(defaultM3uUrls) }
     var savedJsonUrl by remember { mutableStateOf(prefs.getString("json_url", "") ?: "") }
     val defaultRepos = PlaylistSources.DEFAULT_REPO_URLS.joinToString("\n")
     var savedRepoUrls by remember { mutableStateOf(prefs.getString("repo_urls", defaultRepos) ?: defaultRepos) }
