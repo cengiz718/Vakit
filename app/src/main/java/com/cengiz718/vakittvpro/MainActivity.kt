@@ -402,7 +402,10 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     }
 
     LaunchedEffect(kidsLockEnabled, selectedTab) {
-        if (kidsLockEnabled && (selectedTab == 2 || selectedTab == 11)) selectedTab = 6
+        if (kidsLockEnabled && (selectedTab == 2 || selectedTab == 11)) {
+            selectedTab = 6
+            navGroup = "Aile & Sistem"
+        }
     }
 
     LaunchedEffect("load_prayer_times") {
@@ -793,7 +796,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 navGroups.forEach { group ->
-                    val visibleGroup = if (kidsLockEnabled) group.first != "İçerik" && group.first != "Aile & Sistem" || group.first == "Aile & Sistem" else true
+                    val visibleGroup = !kidsLockEnabled || group.second.any { it != 2 && it != 11 }
                     if (visibleGroup) {
                         val activeGroup = navGroup == group.first
                         FilterChip(
