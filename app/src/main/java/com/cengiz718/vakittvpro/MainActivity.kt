@@ -231,7 +231,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var updateAvailable by remember { mutableStateOf<Pair<String, String>?>(null) }
     var updateStatusText by remember { mutableStateOf("") }
     val currentVersionName = remember {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.1.0" }.getOrDefault("2.1.0")
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.2.0" }.getOrDefault("2.1.0")
     }
 
     val trackSelector = remember { DefaultTrackSelector(context) }
@@ -724,7 +724,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 }
             }
             Text(
-                text = "Adıyaman • İmsak 05:55 | Gram: 6.280,71 ₺ | Hava: 6°C",
+                text = "Adıyaman • Canlı hava, namaz vakti ve piyasa ekranları",
                 color = accentColor,
                 fontSize = (12 * textScale).sp,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
@@ -1185,7 +1185,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                     runCatching { AdhanReminderManager.fetchPrayerTimesByLocation(lat, lon) }.onSuccess { fetched ->
                                         vakitler = fetched
                                         locLabel = "Konum (${String.format("%.2f", lat)}, ${String.format("%.2f", lon)})"
-                                        if (adhanEnabled) AdhanReminderManager.scheduleDailyReminders(context, fetched)
+                                        if (adhanEnabled) AdhanReminderManager.scheduleDailyReminders(context, fetched, adhanLeadMin)
                                     }
                                 }
                             }) { Text("Konuma Göre Güncelle", fontSize = 12.sp) }
@@ -1442,7 +1442,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(0 to "Vaktinde", 10 to "10 dk önce", 15 to "15 dk önce").forEach { (m, lbl) ->
-                                    FilterChip(selected = adhanLeadMin == m, onClick = { adhanLeadMin = m; prefs.edit().putInt("adhan_lead_min", m).apply() }, label = { Text(lbl, fontSize = 12.sp) })
+                                    FilterChip(selected = adhanLeadMin == m, onClick = { adhanLeadMin = m; prefs.edit().putInt("adhan_lead_min", m).apply(); if (adhanEnabled) AdhanReminderManager.scheduleDailyReminders(context, vakitler, m) }, label = { Text(lbl, fontSize = 12.sp) })
                                 }
                             }
                         }
