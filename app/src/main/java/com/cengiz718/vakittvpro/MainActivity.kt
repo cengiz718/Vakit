@@ -960,32 +960,6 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 }
             }
 
-            if (selectedTab == 0) {
-                Text("Hızlı Kanal Seçimi", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    allChannels.take(30).forEach { ch ->
-                        val active = activeChannel.id == ch.id
-                        Surface(
-                            color = if (active) accentColor else cardColor,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, if (active) accentColor else accentColor.copy(alpha = 0.35f)),
-                            modifier = Modifier.heightIn(min = 48.dp).clickable { playChannelInPlayer(ch) }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(Icons.Rounded.PlayCircle, contentDescription = null, tint = if (active) Color.White else accentColor, modifier = Modifier.size(18.dp))
-                                Text(ch.name, color = if (active) Color.White else textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-            }
             Spacer(modifier = Modifier.height(8.dp))
 
             when (selectedTab) {
@@ -1222,6 +1196,33 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             ) { Text(tLbl, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                         }
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
+                if (selectedTab == 0) {
+                    Text("Hızlı Kanal Seçimi", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        allChannels.take(30).forEach { ch ->
+                            val active = activeChannel.id == ch.id
+                            Surface(
+                                color = if (active) accentColor else cardColor,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, if (active) accentColor else accentColor.copy(alpha = 0.35f)),
+                                modifier = Modifier.heightIn(min = 48.dp).clickable { playChannelInPlayer(ch) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Rounded.PlayCircle, contentDescription = null, tint = if (active) Color.White else accentColor, modifier = Modifier.size(18.dp))
+                                    Text(ch.name, color = if (active) Color.White else textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = channelSearchQuery,
