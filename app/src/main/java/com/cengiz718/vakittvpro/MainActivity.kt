@@ -138,6 +138,9 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     }
 
     var selectedTab by remember { mutableStateOf(0) }
+    var weatherDays by remember { mutableStateOf<List<WeatherDay>>(emptyList()) }
+    var weatherLoading by remember { mutableStateOf(false) }
+    var weatherError by remember { mutableStateOf("") }
     val tabs = listOf("TV & Radyo", "Film & Dizi", "Kaynak Ekle", "Vakitler", "Kıble", "Dini Bilgi", "Çocuk", "Harem Altın", "Haberler", "Hava", "Zikirmatik", "Ayarlar")
 
     // PLAYER & QUALITY SETTINGS
@@ -350,6 +353,17 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
             sourceStatus = "${repoPlugins.size} .cs3 eklentisi bulundu (doğrudan akış yok)."
         } else {
             sourceStatus = "Kaynaklardan kanal alınamadı. Bağlantıyı kontrol edin."
+        }
+    }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == 9) {
+            weatherLoading = true
+            weatherError = ""
+            runCatching { LiveWeather.fetchAdiyamanForecast() }
+                .onSuccess { weatherDays = it }
+                .onFailure { weatherError = "Hava durumu alınamadı. İnternet bağlantısını kontrol edip yenileyin." }
+            weatherLoading = false
         }
     }
 
@@ -1285,13 +1299,33 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     }
                 }
                 9 -> {
-                    val hava = listOf("Adıyaman (Bugün)" to "6°C • Hafif Yağmur (7° / 1°)", "Adıyaman (Salı)" to "Güneşli (3° / -1°)", "İstanbul" to "3°C • Karla Karışık", "Ankara" to "1°C • Hafif Kar", "İzmir" to "7°C • Çok Bulutlu")
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(hava) { (city, cond) ->
-                            Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
-                                Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(city, color = textPrimary, fontWeight = FontWeight.Medium)
-                                    Text(cond, color = accentColor, fontSize = 13.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Adıyaman • 5 Günlük Canlı Tahmin", color = accentColor, fontWeight = FontWeight.Bold)
+                            IconButton(onClick = {
+                                scope.launch {
+                                    weatherLoading = true
+                                    weatherError = ""
+                                    runCatching { LiveWeather.fetchAdiyamanForecast() }
+                                        .onSuccess { weatherDays = it }
+                                        .onFailure { weatherError = "Hava durumu alınamadı. Tekrar deneyin." }
+                                    weatherLoading = false
+                                }
+                            }) { Icon(Icons.Rounded.Refresh, contentDescription = "Yenile", tint = accentColor) }
+                        }
+                        if (weatherLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        if (weatherError.isNotBlank()) Text(weatherError, color = Color(0xFFFCA5A5), fontSize = 12.sp)
+                        if (weatherDays.isEmpty() && !weatherLoading) Text("Tahmin henüz yüklenmedi.", color = textPrimary)
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(weatherDays) { day ->
+                                Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
+                                    Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Column {
+                                            Text(day.date, color = textPrimary, fontWeight = FontWeight.Medium)
+                                            Text(day.description, color = accentColor, fontSize = 12.sp)
+                                        }
+                                        Text("${day.maxC}° / ${day.minC}°C", color = accentColor, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
