@@ -48,6 +48,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
@@ -146,6 +147,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var resizeModeIdx by remember { mutableStateOf(prefs.getInt("resize_mode", 0)) }
     var playbackSpeed by remember { mutableStateOf(1.0f) }
     var isMuted by remember { mutableStateOf(false) }
+    var subtitlesEnabled by remember { mutableStateOf(prefs.getBoolean("subtitles_enabled", true)) }
 
     // OTHER SETTINGS
     var autoUpdateEnabled by remember { mutableStateOf(prefs.getBoolean("auto_update", true)) }
@@ -192,6 +194,18 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
 
     var customChannels by remember { mutableStateOf<List<StreamChannel>>(emptyList()) }
     val allChannels = remember(defaultChannels, customChannels) { defaultChannels + customChannels }
+    val localPlaylistPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                require(raw.isNotBlank()) { "Dosya boş veya okunamadı." }
+                val imported = if (raw.trimStart().startsWith("#EXTM3U", ignoreCase = true)) PlaylistSources.parseM3u(raw, "Yerel dosya") else PlaylistSources.parseJsonChannels(raw)
+                require(imported.isNotEmpty()) { "Dosyada desteklenen yayın bulunamadı." }
+                customChannels = (customChannels + imported).distinctBy { it.streamUrl ?: it.name }
+                sourceStatus = "Dosyadan ${imported.size} yayın eklendi."
+            }.onFailure { sourceStatus = "Dosya açılamadı: ${it.message ?: "Geçersiz biçim"}" }
+        }
+    }
     val lastChId = prefs.getString("vakit_last_tv", "diyanet_tv")
     var activeChannel by remember { mutableStateOf(defaultChannels.find { it.id == lastChId } ?: defaultChannels.first()) }
 
@@ -252,6 +266,12 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     prepare()
                 }
             }
+    }
+
+    fun setSubtitlesEnabled(enabled: Boolean) {
+        subtitlesEnabled = enabled
+        prefs.edit().putBoolean("subtitles_enabled", enabled).apply()
+        trackSelector.setParameters(trackSelector.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !enabled).build())
     }
 
     fun applyVideoQuality(q: String) {
@@ -1046,6 +1066,13 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                 })
                             }
                         }
+                        item {
+                            Button(onClick = { localPlaylistPicker.launch(arrayOf("application/json", "text/plain", "audio/x-mpegurl", "application/vnd.apple.mpegurl", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Telefondan M3U / M3U8 / JSON Dosyası Seç")
+                            }
+                        }
                         item { OutlinedTextField(value = savedM3uUrl, onValueChange = { savedM3uUrl = it }, label = { Text("M3U / M3U8 URL") }, modifier = Modifier.fillMaxWidth()) }
                         item { OutlinedTextField(value = savedJsonUrl, onValueChange = { savedJsonUrl = it }, label = { Text("JSON Kanal Listesi URL (.json)") }, modifier = Modifier.fillMaxWidth()) }
                         item {
@@ -1318,6 +1345,13 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                     FilterChip(selected = selectedQuality == q, onClick = { applyVideoQuality(q) }, label = { Text(q, fontSize = 11.sp) })
                                 }
                             }
+                        }
+                        item {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Altyazıları Aç / Kapat", color = textPrimary)
+                                Switch(checked = subtitlesEnabled, onCheckedChange = { setSubtitlesEnabled(it) })
+                            }
+                            Text("Yalnızca yayın altyazı izi içeriyorsa çalışır.", color = accentColor, fontSize = 11.sp)
                         }
                         item {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
