@@ -164,6 +164,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var weatherError by remember { mutableStateOf("") }
     var weatherUpdatedAt by remember { mutableStateOf("Henüz güncellenmedi") }
     var marketUpdatedAt by remember { mutableStateOf("Henüz açılmadı") }
+    var marketReload by remember { mutableStateOf(0) }
     var repoUpdatedAt by remember { mutableStateOf("Henüz güncellenmedi") }
     var inAppYoutubeUrl by remember { mutableStateOf<String?>(null) }
     var inAppYoutubeTitle by remember { mutableStateOf("Video") }
@@ -1236,6 +1237,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                 OutlinedButton(onClick = { customChannels = emptyList(); sourceStatus = "Özel kanallar temizlendi." }) { Text("Temizle", color = textPrimary) }
                             }
                             if (sourceStatus.isNotBlank()) Text(sourceStatus, color = accentColor, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                            Text("Kaynak / repo son başarılı güncelleme: $repoUpdatedAt", color = textPrimary, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
                             if (repoPlugins.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text("Repo Eklentileri (${repoPlugins.size} adet • .cs3 eklentileri CloudStream 3 içindir, canlı kanallar TV & Radyo sekmesine eklenir):", color = textPrimary, fontSize = 11.sp)
@@ -1494,19 +1496,43 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     }
                 }
                 7 -> {
-                    AndroidView(
-                        factory = { ctx ->
-                            android.webkit.WebView(ctx).apply {
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.loadsImagesAutomatically = true
-                                webViewClient = android.webkit.WebViewClient()
-                                webChromeClient = android.webkit.WebChromeClient()
-                                loadUrl("https://www.haremaltin.com/?lang=tr")
+                    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Canlı Altın & Döviz", color = accentColor, fontWeight = FontWeight.Bold)
+                                Text("Sayfa son yüklenme: $marketUpdatedAt", color = textPrimary, fontSize = 11.sp)
                             }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                            IconButton(onClick = { marketUpdatedAt = "Yenileniyor..."; marketReload += 1 }) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Kurları yenile", tint = accentColor)
+                            }
+                        }
+                        AndroidView(
+                            factory = { ctx ->
+                                android.webkit.WebView(ctx).apply {
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    settings.loadsImagesAutomatically = true
+                                    settings.setSupportMultipleWindows(false)
+                                    webViewClient = object : android.webkit.WebViewClient() {
+                                        override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                                            super.onPageFinished(view, url)
+                                            marketUpdatedAt = nowTimestamp()
+                                        }
+                                    }
+                                    webChromeClient = android.webkit.WebChromeClient()
+                                    tag = marketReload
+                                    loadUrl("https://www.haremaltin.com/?lang=tr")
+                                }
+                            },
+                            update = { view ->
+                                if (view.tag != marketReload) {
+                                    view.tag = marketReload
+                                    view.reload()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().weight(1f)
+                        )
+                    }
                 }
                 8 -> {
                     AndroidView(
@@ -1526,7 +1552,10 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 9 -> {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Adıyaman • 5 Günlük Canlı Tahmin", color = accentColor, fontWeight = FontWeight.Bold)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Adıyaman • 5 Günlük Canlı Tahmin", color = accentColor, fontWeight = FontWeight.Bold)
+                                Text("Son güncelleme: $weatherUpdatedAt", color = textPrimary, fontSize = 11.sp)
+                            }
                             IconButton(onClick = {
                                 scope.launch {
                                     weatherLoading = true
