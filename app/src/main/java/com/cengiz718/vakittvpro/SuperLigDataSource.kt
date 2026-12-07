@@ -134,13 +134,15 @@ object SuperLigDataSource {
         }
     }
 
-    private fun parseAgeDays(value: String): Long? = runCatching {
-        val formats = listOf("yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd")
-        val parsed = formats.firstNotNullOfOrNull { pattern ->
-            runCatching {
-                SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }.parse(value)
-            }.getOrNull()
-        } ?: return null
-        TimeUnit.MILLISECONDS.toDays((Date().time - parsed.time).coerceAtLeast(0))
-    }.getOrNull()
+    private fun parseAgeDays(value: String): Long? {
+        return runCatching {
+            val formats = listOf("yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd")
+            val parsed = formats.firstNotNullOfOrNull { pattern ->
+                runCatching {
+                    SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }.parse(value)
+                }.getOrNull()
+            } ?: return null
+            TimeUnit.MILLISECONDS.toDays((Date().time - parsed.time).coerceAtLeast(0))
+        }.getOrNull()
+    }
 }
