@@ -162,10 +162,10 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var weatherDays by remember { mutableStateOf<List<WeatherDay>>(emptyList()) }
     var weatherLoading by remember { mutableStateOf(false) }
     var weatherError by remember { mutableStateOf("") }
-    var weatherUpdatedAt by remember { mutableStateOf("Henüz güncellenmedi") }
-    var marketUpdatedAt by remember { mutableStateOf("Henüz açılmadı") }
+    var weatherUpdatedAt by remember { mutableStateOf(prefs.getString("weather_updated_at", "Henüz güncellenmedi") ?: "Henüz güncellenmedi") }
+    var marketUpdatedAt by remember { mutableStateOf(prefs.getString("market_updated_at", "Henüz açılmadı") ?: "Henüz açılmadı") }
     var marketReload by remember { mutableStateOf(0) }
-    var repoUpdatedAt by remember { mutableStateOf("Henüz güncellenmedi") }
+    var repoUpdatedAt by remember { mutableStateOf(prefs.getString("repo_updated_at", "Henüz güncellenmedi") ?: "Henüz güncellenmedi") }
     var inAppYoutubeUrl by remember { mutableStateOf<String?>(null) }
     var inAppYoutubeTitle by remember { mutableStateOf("Video") }
     val tabs = listOf("TV & Radyo", "Film & Dizi", "Kaynak Ekle", "Vakitler", "Kıble", "Dini Bilgi", "Çocuk", "Harem Altın", "Haberler", "Hava", "Zikirmatik", "Ayarlar")
@@ -379,7 +379,10 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
         if (pluginsLoaded.isNotEmpty()) {
             repoPlugins = pluginsLoaded.distinctBy { it.name }
         }
-        if (loaded.isNotEmpty() || pluginsLoaded.isNotEmpty()) repoUpdatedAt = nowTimestamp()
+        if (loaded.isNotEmpty() || pluginsLoaded.isNotEmpty()) {
+            repoUpdatedAt = nowTimestamp()
+            prefs.edit().putString("repo_updated_at", repoUpdatedAt).apply()
+        }
         if (loaded.isNotEmpty()) {
             customChannels = loaded.distinctBy { "${it.name}_${it.streamUrl ?: it.webUrl}" }
             sourceStatus = "${customChannels.size} kanal yüklendi (${repoPlugins.size} repo eklentisi)."
@@ -395,7 +398,11 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
             weatherLoading = true
             weatherError = ""
             runCatching { LiveWeather.fetchAdiyamanForecast() }
-                .onSuccess { weatherDays = it; weatherUpdatedAt = nowTimestamp() }
+                .onSuccess {
+                    weatherDays = it
+                    weatherUpdatedAt = nowTimestamp()
+                    prefs.edit().putString("weather_updated_at", weatherUpdatedAt).apply()
+                }
                 .onFailure { weatherError = "Hava durumu alınamadı. İnternet bağlantısını kontrol edip yenileyin." }
             weatherLoading = false
         }
@@ -1549,6 +1556,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                         override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
                                             super.onPageFinished(view, url)
                                             marketUpdatedAt = nowTimestamp()
+                                            prefs.edit().putString("market_updated_at", marketUpdatedAt).apply()
                                         }
                                     }
                                     webChromeClient = android.webkit.WebChromeClient()
@@ -1593,7 +1601,11 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                     weatherLoading = true
                                     weatherError = ""
                                     runCatching { LiveWeather.fetchAdiyamanForecast() }
-                                        .onSuccess { weatherDays = it }
+                                        .onSuccess {
+                                            weatherDays = it
+                                            weatherUpdatedAt = nowTimestamp()
+                                            prefs.edit().putString("weather_updated_at", weatherUpdatedAt).apply()
+                                        }
                                         .onFailure { weatherError = "Hava durumu alınamadı. Tekrar deneyin." }
                                     weatherLoading = false
                                 }
