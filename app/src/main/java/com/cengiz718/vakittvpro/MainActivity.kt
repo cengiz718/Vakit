@@ -62,6 +62,9 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class StreamChannel(
     val id: String,
@@ -106,6 +109,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun VakitTvProApp(onExitApp: () -> Unit = {}) {
+    fun nowTimestamp(): String = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale("tr", "TR")).format(Date())
     val context = LocalContext.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
@@ -148,6 +152,11 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var weatherDays by remember { mutableStateOf<List<WeatherDay>>(emptyList()) }
     var weatherLoading by remember { mutableStateOf(false) }
     var weatherError by remember { mutableStateOf("") }
+    var weatherUpdatedAt by remember { mutableStateOf("Henüz güncellenmedi") }
+    var marketUpdatedAt by remember { mutableStateOf("Henüz açılmadı") }
+    var repoUpdatedAt by remember { mutableStateOf("Henüz güncellenmedi") }
+    var inAppYoutubeUrl by remember { mutableStateOf<String?>(null) }
+    var inAppYoutubeTitle by remember { mutableStateOf("Video") }
     val tabs = listOf("TV & Radyo", "Film & Dizi", "Kaynak Ekle", "Vakitler", "Kıble", "Dini Bilgi", "Çocuk", "Harem Altın", "Haberler", "Hava", "Zikirmatik", "Ayarlar")
 
     // PLAYER & QUALITY SETTINGS
@@ -219,7 +228,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var updateAvailable by remember { mutableStateOf<Pair<String, String>?>(null) }
     var updateStatusText by remember { mutableStateOf("") }
     val currentVersionName = remember {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.2.0" }.getOrDefault("2.2.0")
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.3.0" }.getOrDefault("2.3.0")
     }
 
     val trackSelector = remember { DefaultTrackSelector(context) }
@@ -352,6 +361,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
         if (pluginsLoaded.isNotEmpty()) {
             repoPlugins = pluginsLoaded.distinctBy { it.name }
         }
+        if (loaded.isNotEmpty() || pluginsLoaded.isNotEmpty()) repoUpdatedAt = nowTimestamp()
         if (loaded.isNotEmpty()) {
             customChannels = loaded.distinctBy { "${it.name}_${it.streamUrl ?: it.webUrl}" }
             sourceStatus = "${customChannels.size} kanal yüklendi (${repoPlugins.size} repo eklentisi)."
@@ -367,7 +377,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
             weatherLoading = true
             weatherError = ""
             runCatching { LiveWeather.fetchAdiyamanForecast() }
-                .onSuccess { weatherDays = it }
+                .onSuccess { weatherDays = it; weatherUpdatedAt = nowTimestamp() }
                 .onFailure { weatherError = "Hava durumu alınamadı. İnternet bağlantısını kontrol edip yenileyin." }
             weatherLoading = false
         }
@@ -448,6 +458,10 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
         } else {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ch.webUrl)))
         }
+    }
+
+    BackHandler(enabled = inAppYoutubeUrl != null) {
+        inAppYoutubeUrl = null
     }
 
     BackHandler(enabled = isFullscreen) {
