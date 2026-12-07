@@ -82,6 +82,11 @@ private fun youtubeEmbedUrl(raw: String): String {
     }
 }
 
+private fun playbackWebUrl(raw: String): String {
+    val host = Uri.parse(raw).host.orEmpty().lowercase(Locale.ROOT)
+    return if (host.contains("youtube.com") || host.contains("youtu.be")) youtubeEmbedUrl(raw) else raw
+}
+
 data class StreamChannel(
     val id: String,
     val name: String,
@@ -1008,7 +1013,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                             }
                                         }
                                         webChromeClient = android.webkit.WebChromeClient()
-                                        loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
+                                        loadUrl(playbackWebUrl(inAppYoutubeUrl!!))
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth().weight(1f)
@@ -1063,7 +1068,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(210.dp)
+                            .height(if (context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) 300.dp else 220.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .border(1.5.dp, accentColor.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
                             .background(Color.Black)
@@ -1279,7 +1284,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                         exoPlayer.playWhenReady = true
                                         if (autoFullscreenOnPlay) toggleFullscreen(true)
                                     } else {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ch.webUrl)))
+                                        playChannelInPlayer(ch, enterFullscreenIfSetting = true)
                                     }
                                 }
                             ) {
@@ -1362,7 +1367,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                             }
                                         }
                                         webChromeClient = android.webkit.WebChromeClient()
-                                        loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
+                                        loadUrl(playbackWebUrl(inAppYoutubeUrl!!))
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth().weight(1f)
@@ -1529,7 +1534,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                             }
                                         }
                                         webChromeClient = android.webkit.WebChromeClient()
-                                        loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
+                                        loadUrl(playbackWebUrl(inAppYoutubeUrl!!))
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth().weight(1f)
@@ -1669,7 +1674,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                             }
                                         }
                                         webChromeClient = android.webkit.WebChromeClient()
-                                        loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
+                                        loadUrl(playbackWebUrl(inAppYoutubeUrl!!))
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth().weight(1f)
