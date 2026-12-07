@@ -200,6 +200,8 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var sourceStatus by remember { mutableStateOf("") }
     val localPlaylistPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            prefs.edit().putString("local_playlist_uri", uri.toString()).apply()
             runCatching {
                 val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
                 require(raw.isNotBlank()) { "Dosya boş veya okunamadı." }
@@ -357,6 +359,21 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 .onSuccess { weatherDays = it }
                 .onFailure { weatherError = "Hava durumu alınamadı. İnternet bağlantısını kontrol edip yenileyin." }
             weatherLoading = false
+        }
+    }
+
+    LaunchedEffect("restore_local_playlist") {
+        val savedUri = prefs.getString("local_playlist_uri", null)
+        if (!savedUri.isNullOrBlank()) {
+            runCatching {
+                val uri = Uri.parse(savedUri)
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val restored = if (raw.trimStart().startsWith("#EXTM3U", ignoreCase = true)) PlaylistSources.parseM3u(raw, "Yerel dosya") else PlaylistSources.parseJsonChannels(raw)
+                customChannels = (customChannels + restored).distinctBy { it.streamUrl ?: it.name }
+                sourceStatus = "Kayıtlı dosyadan ${restored.size} yayın geri yüklendi."
+            }.onFailure {
+                sourceStatus = "Kayıtlı yayın dosyası açılamadı; Kaynak Ekle bölümünden yeniden seçin."
+            }
         }
     }
 
