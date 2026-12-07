@@ -39,7 +39,8 @@ object PlaylistSources {
     val DEFAULT_M3U_URLS = listOf(
         "https://gist.githubusercontent.com/zek/209bcd5888473014d4cc5d82390e7d56/raw",
         "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_turkey.m3u8",
-        "https://raw.githubusercontent.com/mahirziyaokan/turkce-iptv/master/tr-00.m3u"
+        "https://raw.githubusercontent.com/mahirziyaokan/turkce-iptv/master/tr-00.m3u",
+        "https://raw.githubusercontent.com/ghokun/tv/main/bin/playlist.m3u"
     )
 
     suspend fun fetchText(urlStr: String): String = withContext(Dispatchers.IO) {
