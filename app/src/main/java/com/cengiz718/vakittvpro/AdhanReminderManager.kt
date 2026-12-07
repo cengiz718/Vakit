@@ -58,7 +58,7 @@ object AdhanReminderManager {
             )
         }
 
-    fun scheduleDailyReminders(context: Context, times: List<Pair<String, String>>) {
+    fun scheduleDailyReminders(context: Context, times: List<Pair<String, String>>, leadMinutes: Int = 0) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val now = Calendar.getInstance()
         times.filter { it.first != "Güneş" }.forEachIndexed { idx, (name, hhmm) ->
@@ -68,6 +68,7 @@ object AdhanReminderManager {
                 set(Calendar.HOUR_OF_DAY, parts[0].toIntOrNull() ?: 0)
                 set(Calendar.MINUTE, parts[1].toIntOrNull() ?: 0)
                 set(Calendar.SECOND, 0)
+                add(Calendar.MINUTE, -leadMinutes.coerceIn(0, 60))
                 if (before(now)) add(Calendar.DAY_OF_YEAR, 1)
             }
             val intent = Intent(context, AdhanAlarmReceiver::class.java).putExtra("prayer_name", name)
@@ -77,7 +78,10 @@ object AdhanReminderManager {
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
+                else am.setExact(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
+            }.onFailure { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi) }
         }
     }
 

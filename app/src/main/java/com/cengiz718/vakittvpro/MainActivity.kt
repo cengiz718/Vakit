@@ -1,6 +1,7 @@
 package com.cengiz718.vakittvpro
 
 import android.app.Activity
+import android.app.DownloadManager
 import android.app.PictureInPictureParams
 import android.os.Build
 import android.util.Rational
@@ -11,7 +12,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
-import android.net.VpnService
+import android.os.Environment
+import android.widget.Toast
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,6 +50,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
@@ -59,6 +62,19 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private fun youtubeEmbedUrl(raw: String): String {
+    val uri = Uri.parse(raw)
+    val videoId = uri.getQueryParameter("v")
+        ?: if (uri.host?.contains("youtu.be", ignoreCase = true) == true) uri.lastPathSegment else null
+        ?: uri.pathSegments.lastOrNull()?.takeIf { uri.path?.contains("/embed/") == true }
+    return if (!videoId.isNullOrBlank()) {
+        "https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&playsinline=1&rel=0"
+    } else raw
+}
 
 data class StreamChannel(
     val id: String,
@@ -103,6 +119,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun VakitTvProApp(onExitApp: () -> Unit = {}) {
+    fun nowTimestamp(): String = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale("tr", "TR")).format(Date())
     val context = LocalContext.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
@@ -137,7 +154,28 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     }
 
     var selectedTab by remember { mutableStateOf(0) }
+    var vakitler by remember { mutableStateOf(listOf("İmsak" to "--:--", "Güneş" to "--:--", "Öğle" to "--:--", "İkindi" to "--:--", "Akşam" to "--:--", "Yatsı" to "--:--")) }
+    var locLabel by remember { mutableStateOf("Adıyaman") }
+
+    var epgProgrammes by remember { mutableStateOf<List<EpgProgramme>>(emptyList()) }
+    var epgUrl by remember { mutableStateOf(prefs.getString("epg_url", "") ?: "") }
+    var weatherDays by remember { mutableStateOf<List<WeatherDay>>(emptyList()) }
+    var weatherLoading by remember { mutableStateOf(false) }
+    var weatherError by remember { mutableStateOf("") }
+    var weatherUpdatedAt by remember { mutableStateOf(prefs.getString("weather_updated_at", "Henüz güncellenmedi") ?: "Henüz güncellenmedi") }
+    var marketUpdatedAt by remember { mutableStateOf(prefs.getString("market_updated_at", "Henüz açılmadı") ?: "Henüz açılmadı") }
+    var marketReload by remember { mutableStateOf(0) }
+    var repoUpdatedAt by remember { mutableStateOf(prefs.getString("repo_updated_at", "Henüz güncellenmedi") ?: "Henüz güncellenmedi") }
+    var inAppYoutubeUrl by remember { mutableStateOf<String?>(null) }
+    var inAppYoutubeTitle by remember { mutableStateOf("Video") }
     val tabs = listOf("TV & Radyo", "Film & Dizi", "Kaynak Ekle", "Vakitler", "Kıble", "Dini Bilgi", "Çocuk", "Harem Altın", "Haberler", "Hava", "Zikirmatik", "Ayarlar")
+    var navGroup by remember { mutableStateOf("Canlı") }
+    val navGroups = listOf(
+        "Canlı" to listOf(0, 7, 8, 9),
+        "İçerik" to listOf(1, 2),
+        "Maneviyat" to listOf(3, 4, 5, 10),
+        "Aile & Sistem" to listOf(6, 11)
+    )
 
     // PLAYER & QUALITY SETTINGS
     var isFullscreen by remember { mutableStateOf(false) }
@@ -146,6 +184,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var resizeModeIdx by remember { mutableStateOf(prefs.getInt("resize_mode", 0)) }
     var playbackSpeed by remember { mutableStateOf(1.0f) }
     var isMuted by remember { mutableStateOf(false) }
+    var subtitlesEnabled by remember { mutableStateOf(prefs.getBoolean("subtitles_enabled", true)) }
 
     // OTHER SETTINGS
     var autoUpdateEnabled by remember { mutableStateOf(prefs.getBoolean("auto_update", true)) }
@@ -154,24 +193,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var adhanLeadMin by remember { mutableStateOf(prefs.getInt("adhan_lead_min", 0)) }
     var largeTextMode by remember { mutableStateOf(prefs.getBoolean("large_text", false)) }
     var kidsLockEnabled by remember { mutableStateOf(prefs.getBoolean("kids_lock", false)) }
-    var dnsEnabled by remember { mutableStateOf(prefs.getBoolean("dns_enabled", false)) }
-    var selectedDnsIp by remember { mutableStateOf(prefs.getString("dns_ip", "1.1.1.1") ?: "1.1.1.1") }
-    var vpnTunnelEnabled by remember { mutableStateOf(prefs.getBoolean("vpn_tunnel_enabled", false)) }
-    var vpnStatusText by remember { mutableStateOf("") }
-    val vpnPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            NetworkPrivacyManager.startDnsVpn(context, selectedDnsIp)
-            vpnTunnelEnabled = true
-            prefs.edit().putBoolean("vpn_tunnel_enabled", true).apply()
-            vpnStatusText = "Yerel DNS VPN aktif ($selectedDnsIp)"
-        } else {
-            vpnTunnelEnabled = false
-            prefs.edit().putBoolean("vpn_tunnel_enabled", false).apply()
-            vpnStatusText = "VPN izni verilmedi."
-        }
-    }
+    var selectedDnsIp by remember { mutableStateOf(prefs.getString("dns_ip", "8.8.8.8") ?: "8.8.8.8") }
     var favoriteIds by remember { mutableStateOf(prefs.getStringSet("favorite_ids", emptySet()) ?: emptySet()) }
     var selectedChannelCat by remember { mutableStateOf("Tümü") }
     var channelSearchQuery by remember { mutableStateOf("") }
@@ -194,6 +216,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     val allChannels = remember(defaultChannels, customChannels) { defaultChannels + customChannels }
     val lastChId = prefs.getString("vakit_last_tv", "diyanet_tv")
     var activeChannel by remember { mutableStateOf(defaultChannels.find { it.id == lastChId } ?: defaultChannels.first()) }
+    val currentEpg = remember(epgProgrammes, activeChannel) { EpgDataSource.currentProgramme(epgProgrammes, activeChannel.name) }
 
     val defaultM3uUrls = PlaylistSources.DEFAULT_M3U_URLS.joinToString("\n")
     var savedM3uUrl by remember { mutableStateOf(prefs.getString("m3u_url", defaultM3uUrls) ?: defaultM3uUrls) }
@@ -205,10 +228,25 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     var xtreamUser by remember { mutableStateOf(prefs.getString("xtream_user", "") ?: "") }
     var xtreamPass by remember { mutableStateOf(prefs.getString("xtream_pass", "") ?: "") }
     var sourceStatus by remember { mutableStateOf("") }
+    val localPlaylistPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            prefs.edit().putString("local_playlist_uri", uri.toString()).apply()
+            runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                require(raw.isNotBlank()) { "Dosya boş veya okunamadı." }
+                val imported = if (raw.trimStart().startsWith("#EXTM3U", ignoreCase = true)) PlaylistSources.parseM3u(raw, "Yerel dosya") else PlaylistSources.parseJsonChannels(raw)
+                require(imported.isNotEmpty()) { "Dosyada desteklenen yayın bulunamadı." }
+                customChannels = (customChannels + imported).distinctBy { it.streamUrl ?: it.name }
+                sourceStatus = "Dosyadan ${imported.size} yayın eklendi."
+            }.onFailure { sourceStatus = "Dosya açılamadı: ${it.message ?: "Geçersiz biçim"}" }
+        }
+    }
+
     var updateAvailable by remember { mutableStateOf<Pair<String, String>?>(null) }
     var updateStatusText by remember { mutableStateOf("") }
     val currentVersionName = remember {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.1.0" }.getOrDefault("2.1.0")
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.3.0" }.getOrDefault("2.3.0")
     }
 
     val trackSelector = remember { DefaultTrackSelector(context) }
@@ -254,6 +292,20 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
             }
     }
 
+    fun setSubtitlesEnabled(enabled: Boolean) {
+        subtitlesEnabled = enabled
+        prefs.edit().putBoolean("subtitles_enabled", enabled).apply()
+        trackSelector.setParameters(trackSelector.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !enabled).build())
+    }
+
+    LaunchedEffect(subtitlesEnabled) {
+        trackSelector.setParameters(
+            trackSelector.buildUponParameters()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
+                .build()
+        )
+    }
+
     fun applyVideoQuality(q: String) {
         selectedQuality = q
         prefs.edit().putString("video_quality", q).apply()
@@ -285,6 +337,10 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
 
     suspend fun refreshAllSources() = coroutineScope {
         sourceStatus = "Kaynaklar paralel yükleniyor..."
+        if (epgUrl.isNotBlank()) {
+            val epg = withTimeoutOrNull(20_000L) { runCatching { EpgDataSource.fetch(epgUrl) }.getOrNull() }
+            if (!epg.isNullOrEmpty()) epgProgrammes = epg
+        }
         val m3uJobs = savedM3uUrl.lines().map { it.trim() }.filter { it.isNotBlank() }.map { m3uUrl ->
             async {
                 withTimeoutOrNull(18_000L) {
@@ -323,6 +379,10 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
         if (pluginsLoaded.isNotEmpty()) {
             repoPlugins = pluginsLoaded.distinctBy { it.name }
         }
+        if (loaded.isNotEmpty() || pluginsLoaded.isNotEmpty()) {
+            repoUpdatedAt = nowTimestamp()
+            prefs.edit().putString("repo_updated_at", repoUpdatedAt).apply()
+        }
         if (loaded.isNotEmpty()) {
             customChannels = loaded.distinctBy { "${it.name}_${it.streamUrl ?: it.webUrl}" }
             sourceStatus = "${customChannels.size} kanal yüklendi (${repoPlugins.size} repo eklentisi)."
@@ -330,6 +390,54 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
             sourceStatus = "${repoPlugins.size} .cs3 eklentisi bulundu (doğrudan akış yok)."
         } else {
             sourceStatus = "Kaynaklardan kanal alınamadı. Bağlantıyı kontrol edin."
+        }
+    }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == 9) {
+            weatherLoading = true
+            weatherError = ""
+            runCatching { LiveWeather.fetchAdiyamanForecast() }
+                .onSuccess {
+                    weatherDays = it
+                    weatherUpdatedAt = nowTimestamp()
+                    prefs.edit().putString("weather_updated_at", weatherUpdatedAt).apply()
+                }
+                .onFailure { weatherError = "Hava durumu alınamadı. İnternet bağlantısını kontrol edip yenileyin." }
+            weatherLoading = false
+        }
+    }
+
+    LaunchedEffect(kidsLockEnabled, selectedTab) {
+        if (kidsLockEnabled && (selectedTab == 2 || selectedTab == 11)) {
+            selectedTab = 6
+            navGroup = "Aile & Sistem"
+        }
+    }
+
+    LaunchedEffect("load_prayer_times") {
+        runCatching {
+            val (lat, lon) = AdhanReminderManager.getDeviceCoordsOrDefault(context)
+            AdhanReminderManager.fetchPrayerTimesByLocation(lat, lon)
+        }.onSuccess { fetched ->
+            vakitler = fetched
+            locLabel = "Adıyaman / Konum"
+            if (adhanEnabled) AdhanReminderManager.scheduleDailyReminders(context, fetched, adhanLeadMin)
+        }
+    }
+
+    LaunchedEffect("restore_local_playlist") {
+        val savedUri = prefs.getString("local_playlist_uri", null)
+        if (!savedUri.isNullOrBlank()) {
+            runCatching {
+                val uri = Uri.parse(savedUri)
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val restored = if (raw.trimStart().startsWith("#EXTM3U", ignoreCase = true)) PlaylistSources.parseM3u(raw, "Yerel dosya") else PlaylistSources.parseJsonChannels(raw)
+                customChannels = (customChannels + restored).distinctBy { it.streamUrl ?: it.name }
+                sourceStatus = "Kayıtlı dosyadan ${restored.size} yayın geri yüklendi."
+            }.onFailure {
+                sourceStatus = "Kayıtlı yayın dosyası açılamadı; Kaynak Ekle bölümünden yeniden seçin."
+            }
         }
     }
 
@@ -378,6 +486,10 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
         } else {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ch.webUrl)))
         }
+    }
+
+    BackHandler(enabled = inAppYoutubeUrl != null) {
+        inAppYoutubeUrl = null
     }
 
     BackHandler(enabled = isFullscreen) {
@@ -625,8 +737,8 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 cardColor = cardColor,
                 textPrimary = textPrimary,
                 channelCount = allChannels.size,
-                vpnActive = vpnTunnelEnabled || NetworkPrivacyManager.isSystemVpnActive(context),
-                dnsEnabled = dnsEnabled,
+                vpnActive = NetworkPrivacyManager.isSystemVpnActive(context),
+                dnsEnabled = false,
                 onRefreshClick = { scope.launch { refreshAllSources() } },
                 onExitClick = {
                     exoPlayer.stop()
@@ -658,13 +770,29 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             containerColor = accentColor,
                             contentColor = Color(0xFF0B1120)
                         ) {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(dlUrl)))
+                            if (dlUrl.endsWith(".apk", ignoreCase = true)) {
+                                runCatching {
+                                    val request = DownloadManager.Request(Uri.parse(dlUrl))
+                                        .setTitle("Zaman TV & Radyo v$newVer")
+                                        .setDescription("Güncelleme indiriliyor")
+                                        .setMimeType("application/vnd.android.package-archive")
+                                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                        .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "Zaman-TV-Radyo-$newVer.apk")
+                                    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                    manager.enqueue(request)
+                                    Toast.makeText(context, "Güncelleme indiriliyor. Tamamlanınca bildirime dokunarak kurun.", Toast.LENGTH_LONG).show()
+                                }.onFailure {
+                                    Toast.makeText(context, "İndirme başlatılamadı: ${it.message}", Toast.LENGTH_LONG).show()
+                                }
+                            } else {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(dlUrl)))
+                            }
                         }
                     }
                 }
             }
             Text(
-                text = "Adıyaman • İmsak 05:55 | Gram: 6.280,71 ₺ | Hava: 6°C",
+                text = "Adıyaman • Canlı hava, namaz vakti ve piyasa ekranları",
                 color = accentColor,
                 fontSize = (12 * textScale).sp,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
@@ -672,22 +800,44 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
 
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                tabs.forEachIndexed { index, title ->
-                    if (kidsLockEnabled && (index == 1 || index == 9)) return@forEachIndexed
+                navGroups.forEach { group ->
+                    val visibleGroup = !kidsLockEnabled || group.second.any { it != 2 && it != 11 }
+                    if (visibleGroup) {
+                        val activeGroup = navGroup == group.first
+                        FilterChip(
+                            selected = activeGroup,
+                            onClick = {
+                                navGroup = group.first
+                                val allowed = group.second.filterNot { kidsLockEnabled && (it == 2 || it == 11) }
+                                if (allowed.isNotEmpty() && selectedTab !in allowed) selectedTab = allowed.first()
+                            },
+                            label = { Text(group.first, fontSize = 12.sp) }
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val visibleTabs = navGroups.firstOrNull { it.first == navGroup }?.second.orEmpty()
+                    .filterNot { kidsLockEnabled && (it == 2 || it == 11) }
+                visibleTabs.forEach { index ->
                     val active = selectedTab == index
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = if (active) accentColor else cardColor,
                         modifier = Modifier.clickable { selectedTab = index }
                     ) {
                         Text(
-                            text = title,
+                            text = tabs[index],
                             color = if (active) Color.White else textPrimary,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
                 }
@@ -734,6 +884,11 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                 )
                             }
                             VipBadge(text = "CANLI", bgColor = Color(0xFFDC2626))
+                        }
+                        if (currentEpg != null) {
+                            Text("Şu an: ${currentEpg.title}", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                        } else if (epgUrl.isNotBlank()) {
+                            Text("EPG verisi bekleniyor veya bu kanal eşleşmedi.", color = textPrimary.copy(alpha = 0.7f), fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
@@ -1014,6 +1169,29 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     }
                 }
                 1 -> {
+                    if (inAppYoutubeUrl != null) {
+                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(inAppYoutubeTitle, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1)
+                                TextButton(onClick = { inAppYoutubeUrl = null }) { Text("Videolara Dön") }
+                            }
+                            AndroidView(
+                                factory = { ctx ->
+                                    android.webkit.WebView(ctx).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.mediaPlaybackRequiresUserGesture = false
+                                        settings.loadsImagesAutomatically = true
+                                        settings.setSupportMultipleWindows(false)
+                                        webViewClient = android.webkit.WebViewClient()
+                                        webChromeClient = android.webkit.WebChromeClient()
+                                        loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().weight(1f)
+                            )
+                        }
+                    } else {
                     val itemsFd = remember {
                         listOf(
                             Triple("Tarih & Maneviyat", "Yunus Emre (TRT İzle)", "https://www.youtube.com/watch?v=ANayfUkfV-s"),
@@ -1025,13 +1203,19 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(itemsFd) { (cat, title, url) ->
-                            Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth().clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }) {
+                            Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth().clickable {
+                                if (url.contains("youtube.com") || url.contains("youtu.be")) {
+                                    inAppYoutubeTitle = title
+                                    inAppYoutubeUrl = url
+                                } else context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }) {
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     Text(cat, color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     Text(title, color = textPrimary, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
+                    }
                     }
                 }
                 2 -> {
@@ -1046,8 +1230,16 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                 })
                             }
                         }
+                        item {
+                            Button(onClick = { localPlaylistPicker.launch(arrayOf("application/json", "text/plain", "audio/x-mpegurl", "application/vnd.apple.mpegurl", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Telefondan M3U / M3U8 / JSON Dosyası Seç")
+                            }
+                        }
                         item { OutlinedTextField(value = savedM3uUrl, onValueChange = { savedM3uUrl = it }, label = { Text("M3U / M3U8 URL") }, modifier = Modifier.fillMaxWidth()) }
                         item { OutlinedTextField(value = savedJsonUrl, onValueChange = { savedJsonUrl = it }, label = { Text("JSON Kanal Listesi URL (.json)") }, modifier = Modifier.fillMaxWidth()) }
+                        item { OutlinedTextField(value = epgUrl, onValueChange = { epgUrl = it; prefs.edit().putString("epg_url", it).apply() }, label = { Text("EPG / XMLTV URL (isteğe bağlı)") }, modifier = Modifier.fillMaxWidth()) }
                         item {
                             Text("WioSpor & TurkSinema Repo (repo.json)", color = accentColor, fontWeight = FontWeight.Bold)
                             OutlinedTextField(
@@ -1084,6 +1276,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                 OutlinedButton(onClick = { customChannels = emptyList(); sourceStatus = "Özel kanallar temizlendi." }) { Text("Temizle", color = textPrimary) }
                             }
                             if (sourceStatus.isNotBlank()) Text(sourceStatus, color = accentColor, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                            Text("Kaynak / repo son başarılı güncelleme: $repoUpdatedAt", color = textPrimary, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
                             if (repoPlugins.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text("Repo Eklentileri (${repoPlugins.size} adet • .cs3 eklentileri CloudStream 3 içindir, canlı kanallar TV & Radyo sekmesine eklenir):", color = textPrimary, fontSize = 11.sp)
@@ -1092,16 +1285,14 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     }
                 }
                 3 -> {
-                    var vakitler by remember { mutableStateOf(listOf("İmsak" to "05:55", "Güneş" to "07:22", "Öğle" to "12:23", "İkindi" to "14:54", "Akşam" to "17:15", "Yatsı" to "18:36")) }
-                    var locLabel by remember { mutableStateOf("Adıyaman (Diyanet)") }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("$locLabel — 7 Aralık 2026", color = accentColor, fontWeight = FontWeight.SemiBold)
+                        Text("$locLabel — Güncel Namaz Vakitleri", color = accentColor, fontWeight = FontWeight.SemiBold)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Ezan Hatırlatması (5 sn ses)", color = textPrimary, fontSize = 13.sp)
                             Switch(checked = adhanEnabled, onCheckedChange = { enabled ->
                                 adhanEnabled = enabled
                                 prefs.edit().putBoolean("adhan_reminder", enabled).apply()
-                                if (enabled) AdhanReminderManager.scheduleDailyReminders(context, vakitler)
+                                if (enabled) AdhanReminderManager.scheduleDailyReminders(context, vakitler, adhanLeadMin)
                                 else AdhanReminderManager.cancelReminders(context)
                             })
                         }
@@ -1112,7 +1303,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                     runCatching { AdhanReminderManager.fetchPrayerTimesByLocation(lat, lon) }.onSuccess { fetched ->
                                         vakitler = fetched
                                         locLabel = "Konum (${String.format("%.2f", lat)}, ${String.format("%.2f", lon)})"
-                                        if (adhanEnabled) AdhanReminderManager.scheduleDailyReminders(context, fetched)
+                                        if (adhanEnabled) AdhanReminderManager.scheduleDailyReminders(context, fetched, adhanLeadMin)
                                     }
                                 }
                             }) { Text("Konuma Göre Güncelle", fontSize = 12.sp) }
@@ -1135,6 +1326,29 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     QiblaCompassScreen(lat = lat, lon = lon, accentColor = accentColor, textColor = textPrimary)
                 }
                 5 -> {
+                    if (inAppYoutubeUrl != null) {
+                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(inAppYoutubeTitle, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1)
+                                TextButton(onClick = { inAppYoutubeUrl = null }) { Text("Dini Videolara Dön") }
+                            }
+                            AndroidView(
+                                factory = { ctx ->
+                                    android.webkit.WebView(ctx).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.mediaPlaybackRequiresUserGesture = false
+                                        settings.loadsImagesAutomatically = true
+                                        settings.setSupportMultipleWindows(false)
+                                        webViewClient = android.webkit.WebViewClient()
+                                        webChromeClient = android.webkit.WebChromeClient()
+                                        loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().weight(1f)
+                            )
+                        }
+                    } else {
                     val kb = remember {
                         listOf(
                             KnowledgeCard("Akaid", "Tevhid ve Ehl-i Sünnet İtikadı", "Allah'ın zatında, sıfatlarında ve fiillerinde bir olduğunu kabul etmek; Kur'an ve sahih sünnet çizgisinde dengeli inanç esaslarına bağlı kalmaktır."),
@@ -1149,12 +1363,52 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             KnowledgeCard("Sahabiler", "Hulefâ-i Râşidîn, Hz. Hatice & Hz. Bilâl", "Hz. Ebubekir, Hz. Ömer, Hz. Osman, Hz. Ali, Hz. Hatice ve Hz. Bilâl-i Habeşî'nin örnek hayatları."),
                             KnowledgeCard("Kur'an Merkezi", "Fâtiha, Yâsîn, İnşirah, Asr & İhlâs (Arapça + Meal)", "Bilin ki kalpler ancak Allah'ı anmakla huzur bulur (Ra'd, 28). Sesli Kur'an ve kaldığın yerden devam desteği."),
                             KnowledgeCard("Kandil Takvimi", "2026–2027 Diyanet Dini Günler", "10 Aralık 2026 Üç Aylar & Regaip • 4 Ocak Miraç • 22 Ocak Berat • 8 Şubat Ramazan • 5 Mart Kadir Gecesi."),
-                            KnowledgeCard("İlmihal", "İslam'ın 5 Şartı, Abdest & Gusül", "Kelime-i Şehadet, Namaz (Sabah 4, Öğle 10, İkindi 8, Akşam 5, Yatsı 13 rekât), Zekât, Oruç, Hac.")
+                            KnowledgeCard("İlmihal", "İslam'ın 5 Şartı, Abdest & Gusül", "Kelime-i Şehadet, Namaz (Sabah 4, Öğle 10, İkindi 8, Akşam 5, Yatsı 13 rekât), Zekât, Oruç, Hac."),
+                            KnowledgeCard("Peygamberler", "Hz. Âdem (a.s.)", "Kur'an'da insanın yaratılışı, Hz. Âdem'e isimlerin öğretilmesi, imtihan ve tövbe anlatılır. Bakara 2:30–39 ve Tâhâ 20:115–123."),
+                            KnowledgeCard("Peygamberler", "Hz. Nuh (a.s.)", "Uzun süre kavmini tevhide çağırması, sabrı ve tufan kıssası. Hûd 11:25–49 ve Nûh sûresi."),
+                            KnowledgeCard("Peygamberler", "Hz. İbrahim (a.s.)", "Putperestliğe karşı tevhid mücadelesi, ateş imtihanı, Kâbe'nin inşası ve teslimiyet. Enbiyâ 21:51–70; Bakara 2:124–129."),
+                            KnowledgeCard("Peygamberler", "Hz. İsmail (a.s.)", "Babasına itaati, kurban imtihanındaki teslimiyeti ve Kâbe'nin inşasına katkısı. Sâffât 37:100–111; Bakara 2:127."),
+                            KnowledgeCard("Peygamberler", "Hz. Yusuf (a.s.)", "Kardeşlerinin kıskançlığı, kuyu, iffet imtihanı, zindan ve affedicilik. Yusuf sûresi baştan sona bu kıssayı anlatır."),
+                            KnowledgeCard("Peygamberler", "Hz. Eyyûb (a.s.)", "Hastalık ve sıkıntı karşısında sabır, dua ve Allah'ın rahmetine güven. Enbiyâ 21:83–84; Sâd 38:41–44."),
+                            KnowledgeCard("Peygamberler", "Hz. Musa (a.s.)", "Firavun'a karşı hakikati söylemesi, İsrailoğulları'nın kurtuluşu ve vahiy. Kasas 28; Tâhâ 20; A'râf 7."),
+                            KnowledgeCard("Peygamberler", "Hz. Dâvûd ve Hz. Süleyman (a.s.)", "Adalet, hikmet, şükür ve emanet bilinci. Sâd 38:17–40; Neml 27:15–44."),
+                            KnowledgeCard("Peygamberler", "Hz. Yunus (a.s.)", "Zorlukta Allah'a yöneliş ve samimi dua. Enbiyâ 21:87–88; Sâffât 37:139–148."),
+                            KnowledgeCard("Peygamberler", "Hz. Zekeriyyâ ve Hz. Yahyâ (a.s.)", "İbadet, güzel ahlak, dua ve Allah'ın rahmetinden ümit kesmeme. Âl-i İmrân 3:38–41; Meryem 19:2–15."),
+                            KnowledgeCard("Peygamberler", "Hz. İsa (a.s.)", "Kur'an'a göre Allah'ın kulu ve elçisi, Meryem oğlu Mesih'tir; doğumu ve mucizeleri anlatılır. Âl-i İmrân 3:45–55; Mâide 5:110."),
+                            KnowledgeCard("Sahabiler", "Hz. Ebû Bekir (r.a.)", "Hicrette Peygamberimize yol arkadaşlığı, sadakati ve ilk halife oluşuyla bilinir. Sakinliği ve fedakârlığı siyer kaynaklarında öne çıkar."),
+                            KnowledgeCard("Sahabiler", "Hz. Ömer (r.a.)", "Adalet hassasiyeti, istişare ve kamu emanetini koruma anlayışıyla tanınır. İkinci halifedir."),
+                            KnowledgeCard("Sahabiler", "Hz. Osman (r.a.)", "Hayâsı, cömertliği ve Kur'an mushaflarının çoğaltılıp merkezlere gönderilmesi hizmetiyle anılır. Üçüncü halifedir."),
+                            KnowledgeCard("Sahabiler", "Hz. Ali (r.a.)", "İlim, cesaret ve hikmetiyle tanınır. Dördüncü halifedir; erken dönem İslam tarihinde önemli bir yere sahiptir."),
+                            KnowledgeCard("Sahabiler", "Hz. Hatice (r.a.)", "İslam'ı ilk kabul eden kişidir. İlk vahiy sonrasında Peygamberimize destek olmuş, malı ve gönlüyle İslam davetine katkı sunmuştur."),
+                            KnowledgeCard("Sahabiler", "Hz. Bilâl-i Habeşî (r.a.)", "İnancı sebebiyle ağır baskılara rağmen sebat etmiş, İslam'ın ilk müezzinlerinden biri olmuştur."),
+                            KnowledgeCard("Sahabiler", "Mus'ab bin Umeyr (r.a.)", "Medine'ye gönderilen ilk öğretmen ve davetçilerden biridir. Tebliğde nezaket ve fedakârlık örneğidir."),
+                            KnowledgeCard("Sahabiler", "Selmân-ı Fârisî (r.a.)", "Hakikati arayışı ve Hendek Gazvesi'nde hendek fikrini önermesiyle tanınır."),
+                            KnowledgeCard("Sahabiler", "Abdurrahman bin Avf (r.a.)", "Ticarette dürüstlüğü, cömertliği ve ihtiyaç sahiplerine yardımıyla örnek gösterilir."),
+                            KnowledgeCard("Siyer", "Mekke Dönemi", "İlk vahiyden hicrete kadar tebliğ, sabır, boykot, Habeşistan hicreti ve Müslümanların inançlarını koruma mücadelesi."),
+                            KnowledgeCard("Siyer", "Medine Dönemi", "Mescid-i Nebevî'nin inşası, muhacir-ensar kardeşliği, Medine toplumunun düzenlenmesi ve savunma mücadeleleri."),
+                            KnowledgeCard("Siyer", "Veda Haccı ve Veda Hutbesi", "Can, mal ve onur dokunulmazlığı, emanet, kul hakkı ve kardeşlik ilkeleri üzerinde durulur. Rivayetler hadis kaynaklarında farklı lafızlarla aktarılır."),
+                            KnowledgeCard("Tefsir", "İhlâs Sûresi", "Allah'ın birliğini, hiçbir şeye muhtaç olmadığını ve eşinin/benzerinin bulunmadığını bildirir. Tevhidin özlü anlatımıdır."),
+                            KnowledgeCard("Tefsir", "Felak ve Nâs Sureleri", "İnsanın görünen ve görünmeyen kötülüklerden Allah'a sığınmasını öğreten iki sûredir."),
+                            KnowledgeCard("Tefsir", "Hucurât 49:13", "İnsanların farklı kavim ve topluluklar halinde yaratılmasının tanışma vesilesi olduğu, üstünlüğün takva ile ölçüldüğü bildirilir."),
+                            KnowledgeCard("Hadis", "Ameller Niyetlere Göredir", "Buhârî ve Müslim'de yer alan hadis, amellerin değerinde niyetin belirleyici olduğunu öğretir."),
+                            KnowledgeCard("Hadis", "Kendisi İçin İstediğini Kardeşi İçin İstemek", "Müslim ve Buhârî'de aktarılan hadis, müminler arasında samimiyet ve iyilik istemeyi vurgular."),
+                            KnowledgeCard("Ahlak", "Doğruluk ve Emanet", "Müslüman'ın sözünde, alışverişinde ve sorumluluklarında güvenilir olması; emaneti ehline vermesi temel ahlak ilkelerindendir."),
+                            KnowledgeCard("Ahlak", "Komşuluk ve Kul Hakkı", "Komşuya eziyet etmemek, ihtiyaç sahibini gözetmek ve başkasının hakkını ihlal etmemek dinî ahlakın temel konularındandır."),
+                            KnowledgeCard("Dua", "Sıkıntı Anında Dua", "Enbiyâ 21:87'de Hz. Yunus'un duası yer alır: 'Senden başka ilah yoktur. Seni tenzih ederim. Ben gerçekten zalimlerden oldum.'"),
+                            KnowledgeCard("İslam Tarihi", "Hicrî Takvimin Başlangıcı", "Hicrî takvim, Hz. Ömer döneminde hicret olayı başlangıç alınarak düzenlenmiştir; ay yılı esasına dayanır.")
                         )
                     }
                     var kbCat by remember { mutableStateOf("Tümü") }
-                    val cats = listOf("Tümü", "Akaid", "Tefsir", "Siyer", "Peygamberler", "Sahabiler", "İlmihal")
-                    Column {
+                    val cats = listOf("Tümü", "Akaid", "Tefsir", "Siyer", "Peygamberler", "Sahabiler", "İlmihal", "Hadis", "Ahlak", "Dua", "İslam Tarihi", "Dini Videolar")
+                    val religiousVideos = listOf(
+                        Triple("Diyanet TV — Resmî Videolar", "Kur'an, tefsir, sohbet ve dini programlar", "https://www.youtube.com/@diyanetv/videos"),
+                        Triple("TRT Diyanet Çocuk", "Çocuklara yönelik değerler eğitimi ve çizgi filmler", "https://www.youtube.com/@TRTDiyanetCocuk/videos"),
+                        Triple("Temelden Öğreniyorum — Besmele", "Besmele ve günlük dini bilgiler", "https://www.youtube.com/watch?v=W8XSzixXGjM"),
+                        Triple("Yıldızlar Gibi — İyiler Cemiyeti", "İyilik ve yardımlaşma temalı çizgi film", "https://www.youtube.com/watch?v=FCyR9gYxQ4k"),
+                        Triple("Değerler Takımı — Sorumluluk", "Sorumluluk ve güzel ahlak", "https://www.youtube.com/watch?v=QZ20g0_q-Fg"),
+                        Triple("Yunus Emre — TRT İzle", "Tarih ve maneviyat temalı dizi", "https://www.youtube.com/watch?v=ANayfUkfV-s")
+                    )
+                    Column(modifier = Modifier.fillMaxSize()) {
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             cats.forEach { c ->
                                 val act = kbCat == c
@@ -1164,20 +1418,67 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(kb.filter { kbCat == "Tümü" || it.category == kbCat }) { item ->
-                                Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
-                                    Column(modifier = Modifier.padding(14.dp)) {
-                                        Text("[${item.category}] ${item.title}", color = accentColor, fontWeight = FontWeight.Bold)
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(item.body, color = textPrimary, fontSize = (13 * textScale).sp)
+                        if (kbCat == "Dini Videolar") {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                item {
+                                    Text("Videolar uygulama içinde açılır. Oynatma YouTube bağlantısına ve içerik sahibinin gömme iznine bağlıdır.", color = textPrimary, fontSize = 12.sp)
+                                }
+                                items(religiousVideos) { video ->
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = cardColor),
+                                        modifier = Modifier.fillMaxWidth().clickable {
+                                            inAppYoutubeTitle = video.first
+                                            inAppYoutubeUrl = video.third
+                                        }
+                                    ) {
+                                        Column(modifier = Modifier.padding(14.dp)) {
+                                            Text(video.first, color = accentColor, fontWeight = FontWeight.Bold)
+                                            Text(video.second, color = textPrimary, fontSize = 12.sp)
+                                            Text("Uygulama içinde izle  ▶", color = accentColor, fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(kb.filter { kbCat == "Tümü" || it.category == kbCat }) { item ->
+                                    Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
+                                        Column(modifier = Modifier.padding(14.dp)) {
+                                            Text("[${item.category}] ${item.title}", color = accentColor, fontWeight = FontWeight.Bold)
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(item.body, color = textPrimary, fontSize = (13 * textScale).sp)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                    }
                 }
                 6 -> {
+                    if (inAppYoutubeUrl != null) {
+                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(inAppYoutubeTitle, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1)
+                                TextButton(onClick = { inAppYoutubeUrl = null }) { Text("Videolara Dön") }
+                            }
+                            AndroidView(
+                                factory = { ctx ->
+                                    android.webkit.WebView(ctx).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.mediaPlaybackRequiresUserGesture = false
+                                        settings.loadsImagesAutomatically = true
+                                        settings.setSupportMultipleWindows(false)
+                                        webViewClient = android.webkit.WebViewClient()
+                                        webChromeClient = android.webkit.WebChromeClient()
+                                        loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().weight(1f)
+                            )
+                        }
+                    } else {
                     data class QuizQ(val q: String, val options: List<String>, val answerIdx: Int)
                     data class KidsVideo(val badge: String, val title: String, val desc: String, val url: String)
                     val kidsVideos = remember {
@@ -1201,7 +1502,12 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     var feedback by remember { mutableStateOf("") }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(kidsVideos) { v ->
-                            Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth().clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(v.url))) }) {
+                            Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth().clickable {
+                                if (v.url.contains("youtube.com") || v.url.contains("youtu.be")) {
+                                    inAppYoutubeTitle = v.title
+                                    inAppYoutubeUrl = v.url
+                                } else context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(v.url)))
+                            }) {
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     Text("[${v.badge}] ${v.title}", color = accentColor, fontWeight = FontWeight.Bold)
                                     Text(v.desc, color = textPrimary, fontSize = 13.sp)
@@ -1226,60 +1532,113 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             }
                         }
                     }
+                    }
                 }
                 7 -> {
-                    val kurlar = listOf("Gram Altın (Harem)" to "6.280,71 ₺", "Çeyrek Altın (Harem)" to "10.296,00 ₺", "Cumhuriyet Altını" to "42.320,00 ₺", "USD / TRY" to "50,9300 / 50,9900 ₺", "EUR / TRY" to "55,0150 / 55,1870 ₺", "GBP / TRY" to "65,7930 / 66,1030 ₺")
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(kurlar) { (k, v) ->
-                            Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
-                                Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(k, color = textPrimary, fontWeight = FontWeight.Medium)
-                                    Text(v, color = accentColor, fontWeight = FontWeight.Bold)
-                                }
+                    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Canlı Altın & Döviz", color = accentColor, fontWeight = FontWeight.Bold)
+                                Text("Sayfa son yüklenme: $marketUpdatedAt", color = textPrimary, fontSize = 11.sp)
+                            }
+                            IconButton(onClick = { marketUpdatedAt = "Yenileniyor..."; marketReload += 1 }) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Kurları yenile", tint = accentColor)
                             }
                         }
+                        AndroidView(
+                            factory = { ctx ->
+                                android.webkit.WebView(ctx).apply {
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    settings.loadsImagesAutomatically = true
+                                    settings.setSupportMultipleWindows(false)
+                                    webViewClient = object : android.webkit.WebViewClient() {
+                                        override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                                            super.onPageFinished(view, url)
+                                            marketUpdatedAt = nowTimestamp()
+                                            prefs.edit().putString("market_updated_at", marketUpdatedAt).apply()
+                                        }
+                                    }
+                                    webChromeClient = android.webkit.WebChromeClient()
+                                    tag = marketReload
+                                    loadUrl("https://www.haremaltin.com/?lang=tr")
+                                }
+                            },
+                            update = { view ->
+                                if (view.tag != marketReload) {
+                                    view.tag = marketReload
+                                    view.reload()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().weight(1f)
+                        )
                     }
                 }
                 8 -> {
-                    val haberler = listOf(
-                        NewsEntry("Diyanet Haber", "Güncel", "Mukaddes Üç Aylar 10 Aralık'ta Başlayacak", "Recep, Şaban ve Ramazan ayları 10 Aralık Perşembe başlıyor.", "https://www.diyanethaber.com.tr/"),
-                        NewsEntry("TRT Haber", "05:02", "Kabine Beştepe'de Toplanacak", "Ekonomi ve güncel başlıklar bugün Beştepe'de ele alınacak.", "https://www.trthaber.com/son-dakika-haberleri"),
-                        NewsEntry("TRT Haber", "03:57", "Adıyaman, Erzurum ve İstanbul'da Kar Tatili", "Adıyaman (Çelikhan, Sincik), Erzurum ve İstanbul'un bazı ilçelerinde eğitime ara verildi.", "https://www.trthaber.com/haber/turkiye/istanbulun-bazi-ilcelerinde-egitime-ara-verildi-965653.html")
-                    )
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(haberler) { h ->
-                            Card(colors = CardDefaults.cardColors(containerColor = cardColor), modifier = Modifier.fillMaxWidth().clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(h.url))) }) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Text("${h.source} (${h.time}) • ${h.title}", color = accentColor, fontWeight = FontWeight.Bold)
-                                    Text(h.summary, color = textPrimary, fontSize = 13.sp)
-                                }
+                    AndroidView(
+                        factory = { ctx ->
+                            android.webkit.WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.loadsImagesAutomatically = true
+                                webViewClient = android.webkit.WebViewClient()
+                                webChromeClient = android.webkit.WebChromeClient()
+                                loadUrl("https://www.trthaber.com/son-dakika-haberleri")
                             }
-                        }
-                    }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
                 9 -> {
-                    val hava = listOf("Adıyaman (Bugün)" to "6°C • Hafif Yağmur (7° / 1°)", "Adıyaman (Salı)" to "Güneşli (3° / -1°)", "İstanbul" to "3°C • Karla Karışık", "Ankara" to "1°C • Hafif Kar", "İzmir" to "7°C • Çok Bulutlu")
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(hava) { (city, cond) ->
-                            Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
-                                Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(city, color = textPrimary, fontWeight = FontWeight.Medium)
-                                    Text(cond, color = accentColor, fontSize = 13.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Adıyaman • 5 Günlük Canlı Tahmin", color = accentColor, fontWeight = FontWeight.Bold)
+                                Text("Son güncelleme: $weatherUpdatedAt", color = textPrimary, fontSize = 11.sp)
+                            }
+                            IconButton(onClick = {
+                                scope.launch {
+                                    weatherLoading = true
+                                    weatherError = ""
+                                    runCatching { LiveWeather.fetchAdiyamanForecast() }
+                                        .onSuccess {
+                                            weatherDays = it
+                                            weatherUpdatedAt = nowTimestamp()
+                                            prefs.edit().putString("weather_updated_at", weatherUpdatedAt).apply()
+                                        }
+                                        .onFailure { weatherError = "Hava durumu alınamadı. Tekrar deneyin." }
+                                    weatherLoading = false
+                                }
+                            }) { Icon(Icons.Rounded.Refresh, contentDescription = "Yenile", tint = accentColor) }
+                        }
+                        if (weatherLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        if (weatherError.isNotBlank()) Text(weatherError, color = Color(0xFFFCA5A5), fontSize = 12.sp)
+                        if (weatherDays.isEmpty() && !weatherLoading) Text("Tahmin henüz yüklenmedi.", color = textPrimary)
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(weatherDays) { day ->
+                                Card(colors = CardDefaults.cardColors(containerColor = cardColor)) {
+                                    Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Column {
+                                            Text(day.date, color = textPrimary, fontWeight = FontWeight.Medium)
+                                            Text(day.description, color = accentColor, fontSize = 12.sp)
+                                        }
+                                        Text("${day.maxC}° / ${day.minC}°C", color = accentColor, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
                     }
                 }
                 10 -> {
-                    var count by remember { mutableStateOf(0) }
+                    var count by remember { mutableStateOf(prefs.getInt("zikir_count", 0)) }
                     Column(modifier = Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Sübhanallah (Hedef: 33)", color = accentColor, fontSize = 16.sp)
                         Spacer(modifier = Modifier.height(12.dp))
                         Text("$count", color = textPrimary, fontSize = 56.sp, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(20.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(onClick = { count = (count + 1) % 34 }) { Text("Zikir Çek (+1)") }
-                            OutlinedButton(onClick = { count = 0 }) { Text("Sıfırla", color = textPrimary) }
+                            Button(onClick = { count = (count + 1) % 34; prefs.edit().putInt("zikir_count", count).apply() }) { Text("Zikir Çek (+1)") }
+                            OutlinedButton(onClick = { count = 0; prefs.edit().putInt("zikir_count", 0).apply() }) { Text("Sıfırla", color = textPrimary) }
                         }
                     }
                 }
@@ -1321,6 +1680,13 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         }
                         item {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Altyazıları Aç / Kapat", color = textPrimary)
+                                Switch(checked = subtitlesEnabled, onCheckedChange = { setSubtitlesEnabled(it) })
+                            }
+                            Text("Yalnızca yayın altyazı izi içeriyorsa çalışır.", color = accentColor, fontSize = 11.sp)
+                        }
+                        item {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("Otomatik Kanal Güncelleme", color = textPrimary)
                                 Switch(checked = autoUpdateEnabled, onCheckedChange = { autoUpdateEnabled = it; prefs.edit().putBoolean("auto_update", it).apply() })
                             }
@@ -1342,7 +1708,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(0 to "Vaktinde", 10 to "10 dk önce", 15 to "15 dk önce").forEach { (m, lbl) ->
-                                    FilterChip(selected = adhanLeadMin == m, onClick = { adhanLeadMin = m; prefs.edit().putInt("adhan_lead_min", m).apply() }, label = { Text(lbl, fontSize = 12.sp) })
+                                    FilterChip(selected = adhanLeadMin == m, onClick = { adhanLeadMin = m; prefs.edit().putInt("adhan_lead_min", m).apply(); if (adhanEnabled) AdhanReminderManager.scheduleDailyReminders(context, vakitler, m) }, label = { Text(lbl, fontSize = 12.sp) })
                                 }
                             }
                         }
@@ -1381,77 +1747,34 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             }) { Text("Şimdi GitHub'dan Ara & Çek", fontSize = 12.sp) }
                             if (githubStatus.isNotBlank()) Text(githubStatus, color = accentColor, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                         }
-                        item { Text("DNS & VPN (İsteğe Bağlı)", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                        item { Text("Android Özel DNS (İsteğe Bağlı)", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                         item {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("Özel DNS (DoH Çözümleme)", color = textPrimary)
-                                Switch(checked = dnsEnabled, onCheckedChange = {
-                                    dnsEnabled = it
-                                    prefs.edit().putBoolean("dns_enabled", it).apply()
-                                    if (it && vpnTunnelEnabled) {
-                                        NetworkPrivacyManager.startDnsVpn(context, selectedDnsIp)
-                                    }
-                                })
-                            }
+                            Text("Google DNS için aşağıdaki sağlayıcıyı seçip Android ayarlarından etkinleştirin.", color = textPrimary, fontSize = 12.sp)
                             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                NetworkPrivacyManager.dnsPresets.forEach { (label, ip) ->
+                                NetworkPrivacyManager.dnsPresets.filter { it.second.isNotBlank() }.forEach { (label, ip) ->
                                     FilterChip(
                                         selected = selectedDnsIp == ip,
                                         onClick = {
                                             selectedDnsIp = ip
                                             prefs.edit().putString("dns_ip", ip).apply()
-                                            if (vpnTunnelEnabled && ip.isNotBlank()) {
-                                                NetworkPrivacyManager.startDnsVpn(context, ip)
-                                            }
                                         },
                                         label = { Text(label, fontSize = 11.sp) }
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            OutlinedTextField(
-                                value = selectedDnsIp,
-                                onValueChange = {
-                                    selectedDnsIp = it
-                                    prefs.edit().putString("dns_ip", it).apply()
-                                },
-                                label = { Text("Özel DNS IP (örn. 1.1.1.1)") },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("Yerel DNS VPN Tüneli", color = textPrimary)
-                                Switch(checked = vpnTunnelEnabled, onCheckedChange = { enable ->
-                                    if (enable) {
-                                        val prepIntent = VpnService.prepare(context)
-                                        if (prepIntent != null) {
-                                            vpnPermissionLauncher.launch(prepIntent)
-                                        } else {
-                                            NetworkPrivacyManager.startDnsVpn(context, selectedDnsIp)
-                                            vpnTunnelEnabled = true
-                                            prefs.edit().putBoolean("vpn_tunnel_enabled", true).apply()
-                                            vpnStatusText = "Yerel DNS VPN aktif ($selectedDnsIp)"
-                                        }
-                                    } else {
-                                        NetworkPrivacyManager.stopDnsVpn(context)
-                                        vpnTunnelEnabled = false
-                                        prefs.edit().putBoolean("vpn_tunnel_enabled", false).apply()
-                                        vpnStatusText = "Yerel DNS VPN kapatıldı."
-                                    }
-                                })
-                            }
-                            val sysVpn = NetworkPrivacyManager.isSystemVpnActive(context)
                             Text(
-                                text = if (sysVpn) "Sistem VPN Durumu: Bağlı" else "Sistem VPN Durumu: Bağlı değil",
+                                "Android Özel DNS ana bilgisayar adı: ${NetworkPrivacyManager.privateDnsHostname(selectedDnsIp)}",
                                 color = accentColor,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 6.dp)
                             )
-                            if (vpnStatusText.isNotBlank()) {
-                                Text(vpnStatusText, color = accentColor, fontSize = 12.sp)
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            OutlinedButton(onClick = { NetworkPrivacyManager.openSystemVpnSettings(context) }) {
-                                Text("Cihaz VPN Ayarlarını Aç", color = textPrimary, fontSize = 12.sp)
+                            Text(
+                                "Ayarlar düğmesi Android'in kendi Özel DNS ekranını açar. Bu yöntem cihaz genelinde DNS ayarıdır; uygulama sahte bir VPN tüneli başlatmaz.",
+                                color = textPrimary,
+                                fontSize = 11.sp
+                            )
+                            OutlinedButton(onClick = { NetworkPrivacyManager.openPrivateDnsSettings(context) }) {
+                                Text("Android Özel DNS Ayarlarını Aç", color = textPrimary, fontSize = 12.sp)
                             }
                         }
                         item {
