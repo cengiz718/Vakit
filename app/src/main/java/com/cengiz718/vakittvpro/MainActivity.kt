@@ -1474,7 +1474,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(0 to "Vaktinde", 10 to "10 dk önce", 15 to "15 dk önce").forEach { (m, lbl) ->
-                                    FilterChip(selected = adhanLeadMin == m, onClick = { adhanLeadMin = m; prefs.edit().putInt("adhan_lead_min", m).apply(); if (adhanEnabled) AdhanReminderManager.scheduleDailyReminders(context, vakitler, m) }, label = { Text(lbl, fontSize = 12.sp) })
+                                    FilterChip(selected = adhanLeadMin == m, onClick = { adhanLeadMin = m; prefs.edit().putInt("adhan_lead_min", m).apply() }, label = { Text(lbl, fontSize = 12.sp) })
                                 }
                             }
                         }
