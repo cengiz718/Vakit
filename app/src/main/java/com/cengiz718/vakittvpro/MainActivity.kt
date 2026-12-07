@@ -140,6 +140,9 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     }
 
     var selectedTab by remember { mutableStateOf(0) }
+    var vakitler by remember { mutableStateOf(listOf("İmsak" to "--:--", "Güneş" to "--:--", "Öğle" to "--:--", "İkindi" to "--:--", "Akşam" to "--:--", "Yatsı" to "--:--")) }
+    var locLabel by remember { mutableStateOf("Adıyaman") }
+
     var epgProgrammes by remember { mutableStateOf<List<EpgProgramme>>(emptyList()) }
     var epgUrl by remember { mutableStateOf(prefs.getString("epg_url", "") ?: "") }
     var weatherDays by remember { mutableStateOf<List<WeatherDay>>(emptyList()) }
@@ -359,6 +362,17 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 .onSuccess { weatherDays = it }
                 .onFailure { weatherError = "Hava durumu alınamadı. İnternet bağlantısını kontrol edip yenileyin." }
             weatherLoading = false
+        }
+    }
+
+    LaunchedEffect("load_prayer_times") {
+        runCatching {
+            val (lat, lon) = AdhanReminderManager.getDeviceCoordsOrDefault(context)
+            AdhanReminderManager.fetchPrayerTimesByLocation(lat, lon)
+        }.onSuccess { fetched ->
+            vakitler = fetched
+            locLabel = "Adıyaman / Konum"
+            if (adhanEnabled) AdhanReminderManager.scheduleDailyReminders(context, fetched, adhanLeadMin)
         }
     }
 
@@ -1165,8 +1179,6 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     }
                 }
                 3 -> {
-                    var vakitler by remember { mutableStateOf(listOf("İmsak" to "05:55", "Güneş" to "07:22", "Öğle" to "12:23", "İkindi" to "14:54", "Akşam" to "17:15", "Yatsı" to "18:36")) }
-                    var locLabel by remember { mutableStateOf("Adıyaman (Diyanet)") }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("$locLabel — 7 Aralık 2026", color = accentColor, fontWeight = FontWeight.SemiBold)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1474,7 +1486,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(0 to "Vaktinde", 10 to "10 dk önce", 15 to "15 dk önce").forEach { (m, lbl) ->
-                                    FilterChip(selected = adhanLeadMin == m, onClick = { adhanLeadMin = m; prefs.edit().putInt("adhan_lead_min", m).apply() }, label = { Text(lbl, fontSize = 12.sp) })
+                                    FilterChip(selected = adhanLeadMin == m, onClick = { adhanLeadMin = m; prefs.edit().putInt("adhan_lead_min", m).apply(); if (adhanEnabled) AdhanReminderManager.scheduleDailyReminders(context, vakitler, m) }, label = { Text(lbl, fontSize = 12.sp) })
                                 }
                             }
                         }
