@@ -444,7 +444,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
         val m3uJobs = savedM3uUrl.lines().map { it.trim() }.filter { it.isNotBlank() }.map { m3uUrl ->
             async {
                 withTimeoutOrNull(18_000L) {
-                    runCatching { PlaylistSources.parseM3u(PlaylistSources.fetchText(m3uUrl), "M3U") }.getOrDefault(emptyList())
+                    runCatching { PlaylistSources.parseM3u(PlaylistSources.fetchText(m3uUrl), "M3U", turkishOnly = true) }.getOrDefault(emptyList())
                 } ?: emptyList()
             }
         }
