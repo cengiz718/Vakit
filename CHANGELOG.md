@@ -1,6 +1,6 @@
 # Değişiklik Günlüğü
 
-## 2.3.0
+## 2.3.0 — 2026-12-07
 - Ana menü Canlı, İçerik, Maneviyat ve Aile & Sistem gruplarına ayrıldı.
 - Dini Bilgi alanına Dini Videolar bölümü eklendi.
 - YouTube video bağlantıları uygulama içi WebView oynatıcısında açılacak şekilde düzenlendi.
