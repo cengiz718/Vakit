@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Calendar
@@ -59,9 +60,14 @@ object AdhanReminderManager {
         }
 
     fun scheduleDailyReminders(context: Context, times: List<Pair<String, String>>, leadMinutes: Int = 0) {
+        val saved = JSONArray()
+        times.forEach { (name, time) -> saved.put(JSONObject().put("name", name).put("time", time)) }
+        context.getSharedPreferences("vakittv_prefs", Context.MODE_PRIVATE).edit()
+            .putString("adhan_times_json", saved.toString())
+            .putInt("adhan_lead_min", leadMinutes.coerceIn(0, 60)).apply()
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val now = Calendar.getInstance()
-        times.filter { it.first != "Güneş" }.forEachIndexed { idx, (name, hhmm) ->
+        times.filter { it.first != "Güneş" }.forEach { (name, hhmm) ->
             val parts = hhmm.split(":")
             if (parts.size != 2) return@forEachIndexed
             val cal = Calendar.getInstance().apply {
@@ -74,7 +80,7 @@ object AdhanReminderManager {
             val intent = Intent(context, AdhanAlarmReceiver::class.java).putExtra("prayer_name", name)
             val pi = PendingIntent.getBroadcast(
                 context,
-                100 + idx,
+                100 + name.hashCode().and(0x7fffffff) % 100000,
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -87,11 +93,16 @@ object AdhanReminderManager {
 
     fun cancelReminders(context: Context) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        for (idx in 0..5) {
+        val names = runCatching {
+            val array = JSONArray(context.getSharedPreferences("vakittv_prefs", Context.MODE_PRIVATE)
+                .getString("adhan_times_json", "[]"))
+            (0 until array.length()).map { array.getJSONObject(it).optString("name") }
+        }.getOrDefault(listOf("İmsak", "Öğle", "İkindi", "Akşam", "Yatsı"))
+        names.forEach { name ->
             val intent = Intent(context, AdhanAlarmReceiver::class.java)
             val pi = PendingIntent.getBroadcast(
                 context,
-                100 + idx,
+                100 + name.hashCode().and(0x7fffffff) % 100000,
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -167,5 +178,37 @@ class AdhanAlarmReceiver : BroadcastReceiver() {
         val name = intent.getStringExtra("prayer_name") ?: "Namaz"
         AdhanReminderManager.showNotification(context, name)
         AdhanReminderManager.playFiveSecondAdhanTone()
+        val prefs = context.getSharedPreferences("vakittv_prefs", Context.MODE_PRIVATE)
+        runCatching {
+            val array = JSONArray(prefs.getString("adhan_times_json", "[]"))
+            val times = (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val prayer = item.optString("name")
+                val time = item.optString("time")
+                if (prayer.isNotBlank() && time.isNotBlank()) prayer to time else null
+            }
+            if (times.isNotEmpty()) AdhanReminderManager.scheduleDailyReminders(
+                context, times, prefs.getInt("adhan_lead_min", 0)
+            )
+        }
+    }
+}
+
+class AdhanBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED &&
+            intent.action != "android.intent.action.MY_PACKAGE_REPLACED") return
+        val prefs = context.getSharedPreferences("vakittv_prefs", Context.MODE_PRIVATE)
+        runCatching {
+            val array = JSONArray(prefs.getString("adhan_times_json", "[]"))
+            val times = (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val prayer = item.optString("name")
+                val time = item.optString("time")
+                if (prayer.isNotBlank() && time.isNotBlank()) prayer to time else null
+            }
+            if (times.isNotEmpty() && prefs.getBoolean("adhan_reminder", false))
+                AdhanReminderManager.scheduleDailyReminders(context, times, prefs.getInt("adhan_lead_min", 0))
+        }
     }
 }
