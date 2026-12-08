@@ -1,3 +1,4 @@
+```kotlin
 package com.cengiz718.vakittvpro
 
 import android.app.Activity
@@ -12,8 +13,20 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.content.ActivityNotFoundException
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -178,7 +191,10 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     )
 
     // PLAYER & QUALITY SETTINGS
-    var isFullscreen by remember { mutableStateOf(false) }
+    var isFullscreen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(selectedTab) {
+        inAppYoutubeUrl = null
+    }
     var autoFullscreenOnPlay by remember { mutableStateOf(prefs.getBoolean("auto_fullscreen", true)) }
     var selectedQuality by remember { mutableStateOf(prefs.getString("video_quality", "Otomatik") ?: "Otomatik") }
     var resizeModeIdx by remember { mutableStateOf(prefs.getInt("resize_mode", 0)) }
@@ -206,6 +222,20 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
     val defaultChannels = remember {
         listOf(
             StreamChannel("diyanet_tv", "Diyanet TV", "Canlı TV (HLS)", "https://eustr73.mediatriple.net/videoonlylive/mtkgeuihrlfwlive/uystkxrvlxl/playlist.m3u8", "https://www.diyanet.tv/ozel-yayinlar/video/canli-izle", "Resmî canlı TV akışı"),
+            StreamChannel("trt_1", "TRT 1", "Canlı TV (HLS)", "https://tv-trt1.medya.trt.com.tr/master.m3u8", "https://www.trt.net.tr/yayin-akisi", "Ulusal yayın"),
+            StreamChannel("trt_haber", "TRT Haber", "Canlı TV (HLS)", "https://tv-trthaber.medya.trt.com.tr/master.m3u8", "https://www.trt.net.tr/yayin-akisi", "7/24 canlı haber yayını"),
+            StreamChannel("trt_belgesel", "TRT Belgesel", "Canlı TV (HLS)", "https://tv-trtbelgesel.medya.trt.com.tr/master.m3u8", "https://www.trt.net.tr/yayin-akisi", "Belgesel ve tarih yayınları"),
+            StreamChannel("trt_2", "TRT 2", "Canlı TV (HLS)", "https://tv-trt2.medya.trt.com.tr/master.m3u8", "https://www.trt.net.tr/yayin-akisi", "Kültür, sanat ve sinema"),
+            StreamChannel("trt_diyanet_cocuk", "TRT Diyanet Çocuk", "Çocuk TV (HLS)", "https://tv-trtdiyanetcocuk.medya.trt.com.tr/master.m3u8", "https://www.youtube.com/@TRTDiyanetCocuk/videos", "Değerler eğitimi ve çizgi filmler"),
+            StreamChannel("trt_cocuk", "TRT Çocuk", "Çocuk TV (HLS)", "https://tv-trtcocuk.medya.trt.com.tr/master.m3u8", "https://www.trtcocuk.net.tr/video", "Çocuk ve aile yayınları"),
+            StreamChannel("kanal_7", "Kanal 7", "Canlı TV (HLS)", "https://kanal7-live.daioncdn.net/kanal7/kanal7_1080p.m3u8", "https://www.kanal7.com/", "Ulusal TV yayını"),
+            StreamChannel("trt_muzik", "TRT Müzik", "Canlı TV (HLS)", "https://tv-trtmuzik.medya.trt.com.tr/master.m3u8", "https://www.trt.net.tr/yayin-akisi", "Müzik ve konser yayınları"),
+            StreamChannel("trt_spor", "TRT Spor", "Canlı TV (HLS)", "https://tv-trtspor1.medya.trt.com.tr/master.m3u8", "https://www.trt.net.tr/yayin-akisi", "Spor yayınları"),
+            StreamChannel("trt_turk", "TRT Türk", "Canlı TV (HLS)", "https://tv-trtturk.medya.trt.com.tr/master.m3u8", "https://www.trt.net.tr/yayin-akisi", "Türk dünyası ve Avrupa yayını"),
+            StreamChannel("trt_avaz", "TRT Avaz", "Canlı TV (HLS)", "https://tv-trtavaz.medya.trt.com.tr/master.m3u8", "https://www.trt.net.tr/yayin-akisi", "Ortak kültür ve tarih yayını"),
+            StreamChannel("trt_kurdi", "TRT Kurdî", "Canlı TV (HLS)", "https://tv-trtkurdi.medya.trt.com.tr/master.m3u8", "https://www.trt.net.tr/yayin-akisi", "Kürtçe canlı yayın"),
+            StreamChannel("trt_arabi", "TRT Arabi", "Canlı TV (HLS)", "https://tv-trtarabi.medya.trt.com.tr/master.m3u8", "https://www.trt.net.tr/yayin-akisi", "Arapça canlı yayın"),
+            StreamChannel("trt_world", "TRT World", "Canlı TV (HLS)", "https://tv-trtworld.medya.trt.com.tr/master.m3u8", "https://www.trt.net.tr/yayin-akisi", "İngilizce haber yayını"),
             StreamChannel("diyanet_radio", "Diyanet Sesli Yayın", "Radyo (HLS)", "https://eustr73.mediatriple.net/audioonlylive/mtkgeuihrlfwlive/uystkxrvlxl/playlist.m3u8", "https://diyanetkuranradyo.com/canli-dinle", "Kur'an-ı Kerim tilaveti, meal ve sohbetler"),
             StreamChannel("kuran_radyo", "Diyanet Kur'an Radyo (88.2 FM)", "Web Radyo", null, "https://diyanetkuranradyo.com/canli-dinle", "7/24 Hatim, Meal ve Tefsir"),
             StreamChannel("mekke_medine", "Mescid-i Haram & Mescid-i Nebevi", "7/24 HD", null, "https://makkahlive.net/tr", "Mekke (Kâbe) ve Medine canlı yayınları")
@@ -271,8 +301,10 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     override fun onPlayerError(error: PlaybackException) {
                         if (playerRetryCount < 2) {
                             playerRetryCount += 1
-                            prepare()
-                            playWhenReady = true
+                            Handler(Looper.getMainLooper()).postDelayed({
+                                prepare()
+                                playWhenReady = true
+                            }, 1500L)
                         } else {
                             playerErrorMsg = "Yayın bağlanamadı (${error.errorCodeName}). Yeniden Dene veya başka kanal seçin."
                         }
@@ -285,7 +317,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         }
                     }
                 })
-                defaultChannels.first().streamUrl?.let { url ->
+                (activeChannel.streamUrl ?: defaultChannels.first().streamUrl)?.let { url ->
                     setMediaItem(MediaItem.fromUri(url))
                     prepare()
                 }
@@ -460,8 +492,16 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
         }
     }
 
-    DisposableEffect(Unit) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                exoPlayer.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
             exoPlayer.release()
@@ -484,7 +524,12 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                 toggleFullscreen(true)
             }
         } else {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ch.webUrl)))
+            exoPlayer.pause()
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ch.webUrl)))
+            } catch (_: ActivityNotFoundException) {
+                playerErrorMsg = "Bağlantıyı açacak tarayıcı bulunamadı."
+            }
         }
     }
 
@@ -502,6 +547,16 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
 
     // FULLSCREEN VIP PLAYER OVERLAY (Kanalı kapatmadan canlı kanal değiştirme destekli)
     if (isFullscreen) {
+        var showFullscreenControls by remember { mutableStateOf(true) }
+        var lastInteractionTime by remember { mutableStateOf(System.currentTimeMillis()) }
+
+        LaunchedEffect(isFullscreen, showFullscreenControls, showFullscreenChannels, lastInteractionTime) {
+            if (isFullscreen && showFullscreenControls && !showFullscreenChannels) {
+                delay(4000L)
+                showFullscreenControls = false
+            }
+        }
+
         val playableChannels = remember(allChannels) { allChannels.filter { it.streamUrl != null } }
         val fsFiltered = remember(allChannels, fsSearchQuery) {
             if (fsSearchQuery.isBlank()) allChannels
@@ -510,12 +565,35 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     it.type.contains(fsSearchQuery, ignoreCase = true)
             }
         }
-        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = {
+                            showFullscreenControls = !showFullscreenControls
+                            if (showFullscreenControls) {
+                                lastInteractionTime = System.currentTimeMillis()
+                            }
+                        }
+                    )
+                }
+        ) {
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         player = exoPlayer
                         useController = true
+                        controllerShowTimeoutMs = 4000
+                        controllerAutoShow = false
+                        setControllerVisibilityListener(
+                            PlayerView.ControllerVisibilityListener { visibility ->
+                                val visible = visibility == android.view.View.VISIBLE
+                                showFullscreenControls = visible
+                                if (visible) lastInteractionTime = System.currentTimeMillis()
+                            }
+                        )
                         resizeMode = when (resizeModeIdx) {
                             1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
                             2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -530,14 +608,22 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
                 },
+                onRelease = { view ->
+                    view.player = null
+                },
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Üst Kontrol Barı (Aktif kanal + Önceki/Sonraki + Kanallar Listesi + Kalite + Çık)
+            // Üst Kontrol Barı (4 saniye sonra otomatik gizlenir)
+            AnimatedVisibility(
+                visible = showFullscreenControls || showFullscreenChannels,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .align(Alignment.TopCenter)
                     .background(Color.Black.copy(alpha = 0.55f))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -639,6 +725,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                         toggleFullscreen(false)
                     }
                 }
+            }
             }
 
             // Tam Ekran Üzerinde Açılan Canlı Kanal Seçim Çekmecesi
@@ -905,6 +992,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                 PlayerView(ctx).apply {
                                     player = exoPlayer
                                     useController = true
+                                    controllerShowTimeoutMs = 4000
                                 }
                             },
                             update = { view ->
@@ -913,6 +1001,9 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                     2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                                     else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 }
+                            },
+                            onRelease = { view ->
+                                view.player = null
                             },
                             modifier = Modifier.fillMaxSize()
                         )
@@ -968,7 +1059,11 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             borderColor = accentColor.copy(alpha = 0.6f)
                         ) {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                activity?.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+                                runCatching {
+                                    activity?.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+                                }.onFailure {
+                                    Toast.makeText(context, "PiP modu bu cihazda desteklenmiyor.", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
 
@@ -989,7 +1084,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                             applyVideoQuality(nextQ)
                         }
 
-                        val lbl = listOf("Sığdır", "Doldur", "Yakınlaştır")[resizeModeIdx]
+                        val lbl = listOf("Sığdır", "Doldur", "Yakınlaştır").getOrElse(resizeModeIdx) { "Sığdır" }
                         VipActionButton(
                             text = "Oran: $lbl",
                             icon = Icons.Rounded.AspectRatio,
@@ -1172,7 +1267,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     if (inAppYoutubeUrl != null) {
                         Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(inAppYoutubeTitle, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(inAppYoutubeTitle, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 TextButton(onClick = { inAppYoutubeUrl = null }) { Text("Videolara Dön") }
                             }
                             AndroidView(
@@ -1188,17 +1283,22 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                         loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
                                     }
                                 },
+                                onRelease = { it.destroy() },
                                 modifier = Modifier.fillMaxWidth().weight(1f)
                             )
                         }
                     } else {
                     val itemsFd = remember {
                         listOf(
-                            Triple("Tarih & Maneviyat", "Yunus Emre (TRT İzle)", "https://www.youtube.com/watch?v=ANayfUkfV-s"),
+                            Triple("Tarih & Maneviyat", "Yunus Emre (1. Bölüm — TRT İzle)", "https://www.youtube.com/watch?v=ANayfUkfV-s"),
+                            Triple("Tarih & Maneviyat", "Yunus Emre (18. Bölüm)", "https://www.youtube.com/watch?v=z9hPxNAZOxM"),
+                            Triple("Tarih & Maneviyat", "Yunus Emre (24. Bölüm)", "https://www.youtube.com/watch?v=CaL8UVyrl3E"),
+                            Triple("Dizi Arşivi", "Yunus Emre Tüm Bölümler (TRT 1)", "https://www.trt1.com.tr/diziler/yunus-emre/bolum"),
+                            Triple("Belgesel Arşivi", "Hadislerle İslam Belgeseli (Diyanet TV)", "https://www.diyanet.tv/hadislerle-islam/"),
                             Triple("Dizi & Film", "tabii — TRT Dijital Platformu", "https://www.tabii.com/tr"),
                             Triple("Ücretsiz Dizi & Film", "PuhuTV — Türk Dizileri & Yeşilçam", "https://puhutv.com/"),
                             Triple("Ulusal TV", "TRT 1 — Gönül Dağı, Teşkilat, Diriliş", "https://www.trt.net.tr/yayin-akisi"),
-                            Triple("Türkçe Radyo", "TRT FM, TRT Türkü, TRT Radyo 1", "https://radyo.trt.net.tr/")
+                            Triple("Türkçe Radyo", "TRT Tüm Radyo Kanalları", "https://radyo.trt.net.tr/kanallar")
                         )
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1329,7 +1429,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     if (inAppYoutubeUrl != null) {
                         Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(inAppYoutubeTitle, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(inAppYoutubeTitle, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 TextButton(onClick = { inAppYoutubeUrl = null }) { Text("Dini Videolara Dön") }
                             }
                             AndroidView(
@@ -1345,6 +1445,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                         loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
                                     }
                                 },
+                                onRelease = { it.destroy() },
                                 modifier = Modifier.fillMaxWidth().weight(1f)
                             )
                         }
@@ -1402,11 +1503,13 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     val cats = listOf("Tümü", "Akaid", "Tefsir", "Siyer", "Peygamberler", "Sahabiler", "İlmihal", "Hadis", "Ahlak", "Dua", "İslam Tarihi", "Dini Videolar")
                     val religiousVideos = listOf(
                         Triple("Diyanet TV — Resmî Videolar", "Kur'an, tefsir, sohbet ve dini programlar", "https://www.youtube.com/@diyanetv/videos"),
+                        Triple("Hadislerle İslam (Bölümler)", "Diyanet TV hadis belgeseli arşivi", "https://www.diyanet.tv/hadislerle-islam/bolumler"),
                         Triple("TRT Diyanet Çocuk", "Çocuklara yönelik değerler eğitimi ve çizgi filmler", "https://www.youtube.com/@TRTDiyanetCocuk/videos"),
                         Triple("Temelden Öğreniyorum — Besmele", "Besmele ve günlük dini bilgiler", "https://www.youtube.com/watch?v=W8XSzixXGjM"),
                         Triple("Yıldızlar Gibi — İyiler Cemiyeti", "İyilik ve yardımlaşma temalı çizgi film", "https://www.youtube.com/watch?v=FCyR9gYxQ4k"),
                         Triple("Değerler Takımı — Sorumluluk", "Sorumluluk ve güzel ahlak", "https://www.youtube.com/watch?v=QZ20g0_q-Fg"),
-                        Triple("Yunus Emre — TRT İzle", "Tarih ve maneviyat temalı dizi", "https://www.youtube.com/watch?v=ANayfUkfV-s")
+                        Triple("Yunus Emre — Aşkın Yolculuğu (1. Bölüm)", "Tarih ve maneviyat temalı dizi", "https://www.youtube.com/watch?v=ANayfUkfV-s"),
+                        Triple("Yunus Emre — Yola Çık (24. Bölüm)", "Tarih ve maneviyat temalı dizi", "https://www.youtube.com/watch?v=CaL8UVyrl3E")
                     )
                     Column(modifier = Modifier.fillMaxSize()) {
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1459,7 +1562,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                     if (inAppYoutubeUrl != null) {
                         Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(inAppYoutubeTitle, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(inAppYoutubeTitle, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 TextButton(onClick = { inAppYoutubeUrl = null }) { Text("Videolara Dön") }
                             }
                             AndroidView(
@@ -1475,6 +1578,7 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
                                         loadUrl(youtubeEmbedUrl(inAppYoutubeUrl!!))
                                     }
                                 },
+                                onRelease = { it.destroy() },
                                 modifier = Modifier.fillMaxWidth().weight(1f)
                             )
                         }
@@ -1816,3 +1920,4 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
         }
     }
 }
+```
