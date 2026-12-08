@@ -69,7 +69,7 @@ object AdhanReminderManager {
         val now = Calendar.getInstance()
         times.filter { it.first != "Güneş" }.forEach { (name, hhmm) ->
             val parts = hhmm.split(":")
-            if (parts.size != 2) return@forEachIndexed
+            if (parts.size != 2) return@forEach
             val cal = Calendar.getInstance().apply {
                 set(Calendar.HOUR_OF_DAY, parts[0].toIntOrNull() ?: 0)
                 set(Calendar.MINUTE, parts[1].toIntOrNull() ?: 0)
