@@ -1,4 +1,3 @@
-```kotlin
 package com.cengiz718.vakittvpro
 
 import android.app.Activity
@@ -1920,4 +1919,3 @@ fun VakitTvProApp(onExitApp: () -> Unit = {}) {
         }
     }
 }
-```
